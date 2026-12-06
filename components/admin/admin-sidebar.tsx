@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Home, Building, FolderOpen, Settings, Menu, BarChart3, Star, Map, ShieldCheck, Flag } from "lucide-react"
+import { Home, Building, FolderOpen, Settings, Menu, BarChart3, Star, Map, ShieldCheck, Flag, Mail, MessagesSquare, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Dictionary } from "@/lib/i18n/types"
 
@@ -22,6 +22,9 @@ export function AdminSidebar({ lng, dict }: AdminSidebarProps) {
     { name: dict.admin.sidebar.dashboard, href: `/${lng}/admin`, icon: BarChart3 },
     { name: lng === "ar" ? "مراجعة الإعلانات" : "Review queue", href: `/${lng}/admin/moderation`, icon: ShieldCheck },
     { name: lng === "ar" ? "البلاغات" : "Reports", href: `/${lng}/admin/reports`, icon: Flag },
+    { name: lng === "ar" ? "بلاغات المحادثات" : "Chat reports", href: `/${lng}/admin/chat-reports`, icon: MessagesSquare },
+    { name: lng === "ar" ? "رسائل التواصل" : "Contact inbox", href: `/${lng}/admin/contact`, icon: Mail },
+    { name: lng === "ar" ? "المستخدمون" : "Users", href: `/${lng}/admin/users`, icon: Users },
     { name: dict.admin.sidebar.properties, href: `/${lng}/admin/properties`, icon: Building },
     { name: dict.admin.sidebar.categories, href: `/${lng}/admin/categories`, icon: FolderOpen },
     { name: dict.admin.sidebar.areas, href: `/${lng}/admin/areas`, icon: Map },

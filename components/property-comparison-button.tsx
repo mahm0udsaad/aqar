@@ -1,11 +1,9 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { Plus, Minus, GitCompare } from "lucide-react"
+import { Check, GitCompare } from "lucide-react"
 import { useComparison, PropertyForComparison } from "@/contexts/comparison-context"
-import Link from "next/link"
 
 interface PropertyComparisonButtonProps {
   property: {
@@ -55,54 +53,36 @@ export function PropertyComparisonButton({ property, size = "sm", lng }: Propert
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={isAdded ? "default" : "outline"}
-              size={size}
-              onClick={handleToggle}
-              disabled={!isAdded && !canAddMore}
-              className={`transition-all ${
-                isAdded 
-                  ? "bg-blue-600 text-white hover:bg-blue-700" 
-                  : "hover:bg-blue-50 hover:border-blue-300"
-              }`}
-            >
-              {isAdded ? (
-                <Minus className="w-4 h-4" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              <span className="ml-2 hidden sm:inline">
-                {isAdded ? (lng === "ar" ? "إزالة" : "Remove") : (lng === "ar" ? "أضف للمقارنة" : "Add to Compare")}
-              </span>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {isAdded 
-              ? (lng === "ar" ? "إزالة من المقارنة" : "Remove from comparison")
-              : canAddMore 
-                ? (lng === "ar" ? "أضف إلى المقارنة" : "Add to comparison")
-                : (lng === "ar" ? "تم بلوغ الحد الأقصى للعقارات" : "Maximum properties reached")
-            }
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-
-      {/* Comparison counter badge */}
-      {count > 0 && (
-        <Link href={`/${lng}/compare`}>
-          <Badge 
-            variant="secondary" 
-            className="bg-blue-100 text-blue-800 hover:bg-blue-200 cursor-pointer transition-colors"
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size={size}
+            onClick={handleToggle}
+            disabled={!isAdded && !canAddMore}
+            aria-pressed={isAdded}
+            className={`w-full gap-2 font-medium transition-all ${
+              isAdded
+                ? "border-blue-600 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800"
+                : "border-blue-200 text-blue-700 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-800"
+            }`}
           >
-            <GitCompare className="w-3 h-3 mr-1" />
-            {count}
-          </Badge>
-        </Link>
-      )}
-    </div>
+            {isAdded ? <Check className="w-4 h-4" /> : <GitCompare className="w-4 h-4" />}
+            {isAdded
+              ? lng === "ar" ? `مضاف للمقارنة (${count})` : `Added to compare (${count})`
+              : lng === "ar" ? "قارن مع عقارات تانية" : "Compare with others"}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {isAdded
+            ? lng === "ar" ? "اضغط تاني لإزالته من المقارنة" : "Click again to remove it from the comparison"
+            : canAddMore
+              ? lng === "ar" ? "اختار من 2 لـ 4 عقارات وشوفهم جنب بعض" : "Pick 2 to 4 properties to see them side by side"
+              : lng === "ar" ? "وصلت للحد الأقصى (4 عقارات)" : "Maximum of 4 properties reached"}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }

@@ -5,6 +5,8 @@ import { ProfileEditor } from "@/components/account/profile-editor"
 import { getDictionary } from "@/lib/i18n/get-dictionary"
 import type { Locale } from "@/lib/i18n/config"
 import { getCurrentUser } from "@/lib/auth/session"
+import { AccountDataControls } from "@/components/account/account-data-controls"
+import { getMyDeletionRequest } from "@/lib/actions/account"
 
 export const dynamic = "force-dynamic"
 export const metadata = { robots: { index: false } }
@@ -14,6 +16,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ lng: L
   const user = await getCurrentUser()
   if (!user) redirect(`/${lng}/auth/login?redirectTo=${encodeURIComponent(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/${lng}/account/profile`)}`)
   const dict = await getDictionary(lng)
+  const deletionRequest = await getMyDeletionRequest()
   const ar = lng === "ar"
 
   return (
@@ -42,6 +45,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ lng: L
             <p className="text-xs text-muted-foreground mt-4">
               {ar ? "تغيير الاسم أو الرقم يحدّث بيانات التواصل على كل إعلاناتك." : "Changing your name or number updates the contact details on all your listings."}
             </p>
+            <AccountDataControls lng={lng} pendingDeletion={Boolean(deletionRequest)} />
           </CardContent>
         </Card>
       </main>

@@ -4,11 +4,13 @@ import { getAdminUser } from "@/lib/auth/session"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { createDb } from "@/lib/db"
+import { query } from "@/lib/db/pool"
 import type { Database } from "@/lib/supabase/types"
 
 // Area form validation schema
 const AreaFormSchema = z.object({
-  name: z.string().min(1, "Name is required").max(255, "Name is too long"),
+  nameAr: z.string().trim().min(1, "الاسم بالعربي مطلوب / Arabic name is required").max(255, "Name is too long"),
+  nameEn: z.string().trim().min(1, "الاسم بالإنجليزي مطلوب / English name is required").max(255, "Name is too long"),
   description: z.string().optional(),
   orderIndex: z.coerce.number().min(0, "Order must be 0 or greater").default(0),
   isActive: z.boolean().default(true),
@@ -51,7 +53,8 @@ export async function createArea(
 
     // Extract and validate form data
     const rawFormData = {
-      name: formData.get("name") as string,
+      nameAr: (formData.get("nameAr") as string) || "",
+      nameEn: (formData.get("nameEn") as string) || "",
       description: formData.get("description") as string,
       orderIndex: formData.get("orderIndex") as string,
       isActive: formData.get("isActive") === "true",
@@ -73,7 +76,7 @@ export async function createArea(
     }
 
     const data = validatedFields.data
-    const slug = generateSlug(data.name)
+    const slug = generateSlug(data.nameEn) || generateSlug(data.nameAr)
 
     console.log("Validated data:", data)
     console.log("Generated slug:", slug)
@@ -96,7 +99,7 @@ export async function createArea(
     if (existingArea) {
       console.log("Area with this slug already exists:", existingArea)
       return {
-        errors: { name: ["An area with this name already exists"] },
+        errors: { nameEn: ["An area with this name already exists"] },
         message: "Area name must be unique",
         success: false,
       }
@@ -116,7 +119,9 @@ export async function createArea(
     }
 
     const insertData = {
-      name: data.name,
+      name: data.nameEn,
+      name_ar: data.nameAr,
+      name_en: data.nameEn,
       slug: slug,
       description: data.description || null,
       order_index: finalOrderIndex,
@@ -176,7 +181,8 @@ export async function updateArea(
 
     // Extract and validate form data
     const rawFormData = {
-      name: formData.get("name") as string,
+      nameAr: (formData.get("nameAr") as string) || "",
+      nameEn: (formData.get("nameEn") as string) || "",
       description: formData.get("description") as string,
       orderIndex: formData.get("orderIndex") as string,
       isActive: formData.get("isActive") === "true",
@@ -194,7 +200,7 @@ export async function updateArea(
     }
 
     const data = validatedFields.data
-    const slug = generateSlug(data.name)
+    const slug = generateSlug(data.nameEn) || generateSlug(data.nameAr)
 
     // Fetch current area to determine if slug is changing
     const { data: currentArea, error: currentError } = await supabase
@@ -227,7 +233,7 @@ export async function updateArea(
 
       if (duplicate) {
         return {
-          errors: { name: ["An area with this name already exists"] },
+          errors: { nameEn: ["An area with this name already exists"] },
           message: "Area name must be unique",
           success: false,
         }
@@ -238,7 +244,9 @@ export async function updateArea(
     const { error } = await supabase
       .from("areas")
       .update({
-        name: data.name,
+        name: data.nameEn,
+        name_ar: data.nameAr,
+        name_en: data.nameEn,
         slug: slug,
         description: data.description || null,
         order_index: data.orderIndex,
@@ -255,6 +263,12 @@ export async function updateArea(
         success: false,
       }
     }
+
+    // Listings in this area show the new names right away
+    await query(
+      `UPDATE properties SET area = $2, area_ar = $3, area_en = $4 WHERE area_id = $1`,
+      [id, data.nameEn, data.nameAr, data.nameEn],
+    )
 
     revalidatePath("/admin/areas")
     revalidatePath("/admin/properties")

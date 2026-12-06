@@ -3,6 +3,10 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react"
 import { toast } from "sonner"
 
+// The provider sits above the page, so read the site language from the address
+const isAr = () => typeof window === "undefined" || !/\/en(\/|$)/.test(window.location.pathname)
+const msg = (ar: string, en: string) => (isAr() ? ar : en)
+
 export interface PropertyForComparison {
   id: string
   title: string
@@ -63,17 +67,17 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
     setComparisonList(current => {
       // Check if already in comparison
       if (current.find(p => p.id === property.id)) {
-        toast.error("Property already in comparison")
+        toast.error(msg("العقار ده موجود في المقارنة", "Property already in comparison"))
         return current
       }
 
       // Check max limit
       if (current.length >= MAX_COMPARISONS) {
-        toast.error(`Maximum ${MAX_COMPARISONS} properties can be compared`)
+        toast.error(msg(`تقدر تقارن ${MAX_COMPARISONS} عقارات بحد أقصى`, `Maximum ${MAX_COMPARISONS} properties can be compared`))
         return current
       }
 
-      toast.success("Property added to comparison")
+      toast.success(msg("اتضاف للمقارنة", "Added to comparison"))
       return [...current, property]
     })
   }
@@ -81,14 +85,14 @@ export function ComparisonProvider({ children }: { children: ReactNode }) {
   const removeFromComparison = (propertyId: string) => {
     setComparisonList(current => {
       const updated = current.filter(p => p.id !== propertyId)
-      toast.success("Property removed from comparison")
+      toast.success(msg("اتشال من المقارنة", "Removed from comparison"))
       return updated
     })
   }
 
   const clearComparison = () => {
     setComparisonList([])
-    toast.success("Comparison list cleared")
+    toast.success(msg("اتمسحت قائمة المقارنة", "Comparison list cleared"))
   }
 
   const isInComparison = (propertyId: string) => {

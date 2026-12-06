@@ -65,6 +65,8 @@ function applyFilters(query: any, filters?: SearchFilters) {
       { col: "location_en", op: "ilike", val: like },
       { col: "location_ar", op: "ilike", val: like },
       { col: "area", op: "ilike", val: like },
+      { col: "area_ar", op: "ilike", val: like },
+      { col: "area_en", op: "ilike", val: like },
     ])
   }
   if (filters.propertyType === "sale" || filters.propertyType === "rent") query = query.eq("property_type", filters.propertyType)
@@ -73,7 +75,15 @@ function applyFilters(query: any, filters?: SearchFilters) {
   if (num(filters.maxSize)) query = query.lte("size", filters.maxSize)
   if (Array.isArray(filters.amenities) && filters.amenities.length > 0) query = query.contains("amenities", filters.amenities.map(String))
   if (Array.isArray(filters.features) && filters.features.length > 0) query = query.contains("features", filters.features.map(String))
-  if (text(filters.area)) query = query.ilike("area", `%${escapeLike(text(filters.area)!)}%`)
+  const area = text(filters.area)
+  if (area) {
+    const like = `%${escapeLike(area)}%`
+    query = query.orFilters([
+      { col: "area", op: "ilike", val: like },
+      { col: "area_ar", op: "ilike", val: like },
+      { col: "area_en", op: "ilike", val: like },
+    ])
+  }
   if (typeof filters.isNew === "boolean") query = query.eq("is_new", filters.isNew)
   if (typeof filters.isFeatured === "boolean") query = query.eq("is_featured", filters.isFeatured)
   if (typeof filters.isVerified === "boolean") query = query.eq("is_verified", filters.isVerified)
@@ -84,6 +94,18 @@ function applyFilters(query: any, filters?: SearchFilters) {
   return query
 }
 
+// Public listing order: admin-pinned listings first (by their position), then the rest by first upload date, newest first.
+function defaultOrder(query: any) {
+  return query.order("pin_rank", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false })
+}
+
+function unexpired(query: any) {
+  return query.orFilters([
+    { col: "expires_at", op: "is", val: null },
+    { col: "expires_at", op: "gt", val: new Date().toISOString() },
+  ])
+}
+
 function sortImages(rows: any[]) {
   rows.forEach((p) => p?.property_images?.sort((a: any, b: any) => (a.order_index || 0) - (b.order_index || 0)))
   return rows
@@ -92,7 +114,7 @@ function sortImages(rows: any[]) {
 // Properties
 export async function getProperties(filters?: SearchFilters) {
   const query = applyFilters(
-    supabase
+    unexpired(supabase
       .from("properties")
       .select(`
       *,
@@ -102,11 +124,11 @@ export async function getProperties(filters?: SearchFilters) {
       areas (*)
     `)
       .eq("status", "active")
-    .eq("moderation_status", "approved"),
+    .eq("moderation_status", "approved")),
     filters,
-  ).order("order_index", { ascending: true })
+  )
 
-  const { data, error } = await query
+  const { data, error } = await defaultOrder(query)
 
   if (error) {
     console.error("Error fetching properties:", error)
@@ -135,7 +157,7 @@ export async function getPropertyById(id: string, opts: { includeUnpublished?: b
       user_profiles (id, full_name, avatar_url, account_type, office_name, is_verified_broker, created_at)
     `)
     .eq("id", id)
-  if (!opts.includeUnpublished) query = query.eq("status", "active").eq("moderation_status", "approved")
+  if (!opts.includeUnpublished) query = unexpired(query.eq("status", "active").eq("moderation_status", "approved"))
   const { data, error } = await query.maybeSingle()
 
   if (error || !data) {
@@ -157,16 +179,17 @@ export async function getPropertyById(id: string, opts: { includeUnpublished?: b
 }
 
 export async function getFeaturedProperties() {
-  const { data, error } = await supabase
+  const { data, error } = await unexpired(supabase
     .from("properties")
     .select(`
       *,
       categories (*),
-      property_images (*)
+      property_images (*),
+      areas (*)
     `)
     .eq("is_featured", true)
     .eq("status", "active")
-    .eq("moderation_status", "approved")
+    .eq("moderation_status", "approved"))
     .order("is_main_featured", { ascending: false })
     .order("order_index", { ascending: true })
     .limit(6)
@@ -177,7 +200,7 @@ export async function getFeaturedProperties() {
   }
 
   // Sort property images for each property
-  data.forEach(property => {
+  data.forEach((property: any) => {
     if (property.property_images) {
       property.property_images.sort((a: any, b: any) => (a.order_index || 0) - (b.order_index || 0))
     }
@@ -187,7 +210,7 @@ export async function getFeaturedProperties() {
 }
 
 export async function getNewProperties() {
-  const { data, error } = await supabase
+  const { data, error } = await unexpired(supabase
     .from("properties")
     .select(`
       *,
@@ -196,8 +219,9 @@ export async function getNewProperties() {
     `)
     .eq("is_new", true)
     .eq("status", "active")
-    .eq("moderation_status", "approved")
-    .order("order_index", { ascending: true })
+    .eq("moderation_status", "approved"))
+    .order("pin_rank", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false })
     .limit(6)
 
   if (error) {
@@ -206,7 +230,7 @@ export async function getNewProperties() {
   }
 
   // Sort property images for each property
-  data.forEach(property => {
+  data.forEach((property: any) => {
     if (property.property_images) {
       property.property_images.sort((a: any, b: any) => (a.order_index || 0) - (b.order_index || 0))
     }
@@ -239,7 +263,7 @@ export async function getCategoryBySlug(slug: string) {
 }
 
 export async function searchProperties(query: string, filters?: SearchFilters) {
-  let searchQuery = supabase
+  let searchQuery = unexpired(supabase
     .from("properties")
     .select(`
       *,
@@ -249,13 +273,13 @@ export async function searchProperties(query: string, filters?: SearchFilters) {
       areas (*)
     `)
     .eq("status", "active")
-    .eq("moderation_status", "approved")
+    .eq("moderation_status", "approved"))
 
   const q = typeof query === "string" ? query.trim().slice(0, 100) : ""
   if (q) {
     const like = `%${escapeLike(q)}%`
     searchQuery = searchQuery.orFilters(
-      ["title", "title_en", "title_ar", "description", "location", "location_en", "location_ar", "area"].map((col) => ({
+      ["title", "title_en", "title_ar", "description", "location", "location_en", "location_ar", "area", "area_ar", "area_en"].map((col) => ({
         col,
         op: "ilike" as const,
         val: like,
@@ -263,7 +287,7 @@ export async function searchProperties(query: string, filters?: SearchFilters) {
     )
   }
 
-  searchQuery = applyFilters(searchQuery, filters).order("order_index", { ascending: true })
+  searchQuery = defaultOrder(applyFilters(searchQuery, filters))
 
   const { data, error } = await searchQuery
 
@@ -275,66 +299,104 @@ export async function searchProperties(query: string, filters?: SearchFilters) {
   return sortImages(data) as PropertyWithDetails[]
 }
 
-export async function getPopularAreasWithCounts() {
-  try {
-    // Use a regular SQL query to get area counts
-    const { data, error } = await supabase
+export async function getPropertiesPage(input: {
+  query?: string
+  filters?: SearchFilters
+  sort?: string
+  page: number
+  limit: number
+}) {
+  let pageQuery = unexpired(
+    supabase
       .from("properties")
-      .select("area")
+      .select(`*, categories (*), property_images (*), property_ratings (*), areas (*)`, { count: "exact" })
       .eq("status", "active")
-    .eq("moderation_status", "approved")
+      .eq("moderation_status", "approved"),
+  )
+  const search = typeof input.query === "string" ? input.query.trim().slice(0, 100) : ""
+  if (search) {
+    const like = `%${escapeLike(search)}%`
+    pageQuery = pageQuery.orFilters(
+      ["title", "title_en", "title_ar", "description", "location", "location_en", "location_ar", "area", "area_ar", "area_en"].map((col) => ({ col, op: "ilike" as const, val: like })),
+    )
+  }
+  pageQuery = applyFilters(pageQuery, input.filters)
+  const order: Record<string, [string, boolean]> = {
+    oldest: ["created_at", true],
+    "price-low": ["price", true],
+    "price-high": ["price", false],
+    "area-large": ["size", false],
+    "area-small": ["size", true],
+    "price-per-meter-low": ["price_per_meter", true],
+    "price-per-meter-high": ["price_per_meter", false],
+    newest: ["created_at", false],
+  }
+  const sort = input.sort && order[input.sort] ? input.sort : "newest"
+  const [column, ascending] = order[sort]
+  const start = (input.page - 1) * input.limit
+  // The default order respects the admin's pinned listings; any sort the visitor picks does not.
+  const ordered = sort === "newest" ? defaultOrder(pageQuery) : pageQuery.order(column, { ascending })
+  const { data, error, count } = await ordered.range(start, start + input.limit - 1)
+  if (error) throw new Error(error.message)
+  return { properties: sortImages(data) as PropertyWithDetails[], total: count || 0 }
+}
+
+export async function getPopularAreasWithCounts(lng: string = "ar") {
+  try {
+    const { data, error } = await unexpired(supabase
+      .from("properties")
+      .select("area, area_ar, area_en")
+      .eq("status", "active")
+      .eq("moderation_status", "approved"))
       .not("area", "is", null)
       .not("area", "eq", "")
 
-    if (error) {
-      console.error("Error fetching properties for area counts:", error);
-      throw error;
-    }
+    if (error) throw error
 
-    // Count areas manually and format the result
-    const areaCounts: { [key: string]: number } = {};
-    data.forEach((property) => {
-      if (property.area) {
-        areaCounts[property.area] = (areaCounts[property.area] || 0) + 1;
-      }
-    });
+    // Count by area in the page language
+    const areaCounts: Record<string, number> = {}
+    data.forEach((p: any) => {
+      const name = (lng === "ar" ? p.area_ar || p.area_en : p.area_en || p.area_ar) || p.area
+      if (name) areaCounts[name] = (areaCounts[name] || 0) + 1
+    })
 
-    // Sort by count and take top 6
-    const sortedAreas = Object.entries(areaCounts)
-      .sort((a: [string, number], b: [string, number]) => b[1] - a[1])
+    return Object.entries(areaCounts)
+      .sort((a, b) => b[1] - a[1])
       .slice(0, 6)
-      .map(([name, count]: [string, number]) => ({
+      .map(([name, count]) => ({
         name,
         count,
-        trend: count > 100 ? "+15%" : count > 50 ? "+10%" : count > 20 ? "+8%" : "+5%"
-      }));
-
-    return sortedAreas;
+        trend: count > 100 ? "+15%" : count > 50 ? "+10%" : count > 20 ? "+8%" : "+5%",
+      }))
   } catch (error) {
-    console.error("Error fetching popular areas with counts:", error);
-    // Fallback to static areas if there's any error
-    const fallbackAreas = [
-      { name: "New Cairo", count: 150, trend: "+12%" },
-      { name: "Sheikh Zayed", count: 120, trend: "+8%" },
-      { name: "Maadi", count: 95, trend: "+15%" },
-      { name: "Zamalek", count: 80, trend: "+5%" },
-      { name: "Heliopolis", count: 75, trend: "+10%" },
-      { name: "Nasr City", count: 65, trend: "+7%" }
-    ];
-    return fallbackAreas;
+    console.error("Error fetching popular areas with counts:", error)
+    return []
   }
 }
 
 // Admin: Get all properties (including inactive)
-export async function getAllPropertiesForAdmin() {
-  const { data, error } = await supabase
+export async function getAllPropertiesForAdmin(filters: { search?: string; category?: string; status?: string } = {}) {
+  let q = supabase
     .from("properties")
     .select(`
       *,
-      categories (id, name),
+      categories (id, name, name_ar, name_en),
       property_images (id, url, alt_text, is_main, order_index)
     `)
-    .order("order_index", { ascending: true })
+  const search = typeof filters.search === "string" ? filters.search.trim().slice(0, 100) : ""
+  if (search) {
+    const like = `%${escapeLike(search)}%`
+    q = q.orFilters(
+      ["title", "title_ar", "title_en", "location", "location_ar", "location_en", "area", "area_ar", "area_en", "contact_name", "contact_phone"].map(
+        (col) => ({ col, op: "ilike" as const, val: like }),
+      ),
+    )
+  }
+  if (filters.category && /^[0-9a-f-]{36}$/i.test(filters.category)) q = q.eq("category_id", filters.category)
+  if (filters.status && ["active", "draft", "sold", "rented", "inactive"].includes(filters.status)) q = q.eq("status", filters.status)
+  const { data, error } = await q
+    .order("pin_rank", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false })
 
   if (error) {
     console.error("Error fetching properties for admin:", error)
@@ -380,7 +442,7 @@ export async function getSiteCounts(): Promise<{ sale: number; rent: number; adv
             count(*) FILTER (WHERE property_type = 'rent')::int AS rent,
             count(DISTINCT owner_id)::int AS advertisers,
             count(*) FILTER (WHERE COALESCE(published_at, created_at) > now() - interval '7 days')::int AS new_this_week
-       FROM properties WHERE status = 'active' AND moderation_status = 'approved'`,
+       FROM properties WHERE status = 'active' AND moderation_status = 'approved' AND COALESCE(expires_at, 'infinity'::timestamptz) > now()`,
   )
   const r = res.rows[0] || { sale: 0, rent: 0, advertisers: 0, new_this_week: 0 }
   return { sale: r.sale, rent: r.rent, advertisers: r.advertisers, newThisWeek: r.new_this_week }

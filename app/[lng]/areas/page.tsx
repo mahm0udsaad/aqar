@@ -1,4 +1,4 @@
-import { assetUrl } from "@/lib/utils"
+import { assetUrl, areaLabel } from "@/lib/utils"
 import { Navbar } from "@/components/navbar"
 import { Footer } from "@/components/footer"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -33,25 +33,29 @@ export default async function AreasPage({ params }: AreasPageProps) {
   // Fetch active areas
   const { data: areas } = await supabase
     .from("areas")
-    .select("id, name, slug, is_active, order_index, image_url")
+    .select("id, name, name_ar, name_en, slug, is_active, order_index, image_url")
     .eq("is_active", true)
     .order("order_index", { ascending: true })
 
   // Fetch property areas to count by name
   const { data: propsData } = await supabase
     .from("properties")
-    .select("area")
+    .select("area, area_ar, area_en")
     .eq("status", "active")
     .eq("moderation_status", "approved")
+    .orFilters([{ col: "expires_at", op: "is", val: null }, { col: "expires_at", op: "gt", val: new Date().toISOString() }])
     .not("area", "is", null)
     .not("area", "eq", "")
 
+  // Count each listing once per name it is known by (Arabic, English, stored name)
   const areaCounts: Record<string, number> = {}
   propsData?.forEach((p: any) => {
-    if (p.area) {
-      areaCounts[p.area] = (areaCounts[p.area] || 0) + 1
+    for (const n of new Set([p.area, p.area_ar, p.area_en].filter(Boolean).map((x: string) => x.toLowerCase()))) {
+      areaCounts[n] = (areaCounts[n] || 0) + 1
     }
   })
+  const countFor = (a: any) =>
+    Math.max(...[a.name, a.name_ar, a.name_en].filter(Boolean).map((n: string) => areaCounts[n.toLowerCase()] || 0), 0)
 
   return (
     <div className="min-h-screen bg-background">
@@ -65,19 +69,20 @@ export default async function AreasPage({ params }: AreasPageProps) {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {(areas || []).map((area) => {
-            const count = areaCounts[area.name] || 0
+          {(areas || []).map((area: any) => {
+            const count = countFor(area)
+            const label = areaLabel(area, lng)
             return (
               <Link key={area.id} href={`/${lng}/search?area=${encodeURIComponent(area.name)}`}>
                 <Card className="hover:shadow-md transition-shadow cursor-pointer h-full overflow-hidden">
                   {area.image_url && (
-                    <img src={assetUrl(area.image_url)} alt={`${area.name} image`} className="w-full h-32 object-cover" />
+                    <img src={assetUrl(area.image_url)} alt={label} className="w-full h-32 object-cover" />
                   )}
                   <CardHeader>
                     <CardTitle className="flex items-center justify-between">
                       <span className="flex items-center gap-2">
                         <MapPin className="w-4 h-4" />
-                        {area.name}
+                        {label}
                       </span>
                       <Badge variant={count > 0 ? "default" : "secondary"}>
                         {count} {count === 1 ? (lng === "ar" ? "عقار" : "Property") : (lng === "ar" ? "عقارات" : "Properties")}

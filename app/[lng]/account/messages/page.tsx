@@ -36,7 +36,6 @@ export default async function InboxPage({ params }: { params: Promise<{ lng: Loc
             <CardContent className="p-0 divide-y">
               {inbox.map((c) => (
                 <Link key={c.id} href={`/${lng}/account/messages/${c.id}`} className="flex gap-3 p-4 hover:bg-muted/50">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={assetUrl(c.property_thumb || "/placeholder.svg")} alt="" className="w-16 h-16 rounded-md object-cover bg-muted shrink-0" />
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between gap-2">

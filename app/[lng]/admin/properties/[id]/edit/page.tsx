@@ -4,6 +4,7 @@ import type { Database } from "@/lib/supabase/types"
 import { getAreas } from "@/lib/actions/areas"
 import { getDictionary } from "@/lib/i18n/get-dictionary"
 import { createDb } from "@/lib/db"
+import { requireAdminPage } from "@/lib/auth/session"
 
 interface PageProps {
   params: Promise<{ lng: string; id: string }>
@@ -11,6 +12,7 @@ interface PageProps {
 
 export default async function EditPropertyPage({ params }: PageProps) {
   const { lng, id } = await params
+  await requireAdminPage(lng)
   const supabase = createDb()
   const dict = await getDictionary(lng as any)
   const dictEn = await getDictionary("en" as any)
@@ -59,7 +61,7 @@ export default async function EditPropertyPage({ params }: PageProps) {
   // Fetch categories and areas for the form
   const { data: categories } = await supabase
     .from("categories")
-    .select("id, name")
+    .select("id, name, name_ar, name_en")
     .order("order_index", { ascending: true })
 
   const areas = await getAreas()

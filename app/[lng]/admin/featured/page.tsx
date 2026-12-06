@@ -15,6 +15,7 @@ import { AvailableToFeatureTable } from "./components/available-to-feature-table
 import { getDictionary } from "@/lib/i18n/get-dictionary"
 import type { Dictionary } from "@/lib/i18n/types"
 import { Locale } from "@/lib/i18n/config"
+import { requireAdminPage } from "@/lib/auth/session"
 
 interface PageProps {
   params: Promise<{ lng: Locale }>
@@ -22,6 +23,7 @@ interface PageProps {
 
 export default async function AdminFeaturedPage({ params }: PageProps) {
   const { lng } = await params
+  await requireAdminPage(lng)
   const supabase = createDb()
   const dict = (await getDictionary(lng)) as unknown as Dictionary
 

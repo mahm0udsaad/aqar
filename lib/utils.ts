@@ -147,3 +147,15 @@ export function assetUrl<T extends string | null | undefined>(url: T): T {
   if (url === base || url.startsWith(`${base}/`)) return url
   return `${base}${url}` as T
 }
+
+/** Area name in the page language. Works for an `areas` row (name_ar/name_en) or a listing (area_ar/area_en). */
+export function areaLabel(
+  item: { name?: string | null; name_ar?: string | null; name_en?: string | null; area?: string | null; area_ar?: string | null; area_en?: string | null } | null | undefined,
+  lng: string,
+): string {
+  if (!item) return ""
+  const ar = item.name_ar ?? item.area_ar
+  const en = item.name_en ?? item.area_en
+  const base = item.name ?? item.area ?? ""
+  return (lng === "ar" ? ar || en : en || ar) || base
+}

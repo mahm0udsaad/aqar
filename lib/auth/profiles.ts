@@ -43,9 +43,11 @@ export async function upsertProfileForSignIn(input: {
   email: string
   name: string | null
   image: string | null
+  /** Only for the shared admin login, after its password was checked. */
+  forceAdmin?: boolean
 }): Promise<UserProfile> {
   const email = input.email.trim().toLowerCase()
-  const makeAdmin = adminEmails().has(email)
+  const makeAdmin = Boolean(input.forceAdmin) || adminEmails().has(email)
 
   const existing = await query<UserProfile>(
     `SELECT ${COLUMNS} FROM user_profiles WHERE lower(email) = $1 ORDER BY created_at ASC LIMIT 1`,

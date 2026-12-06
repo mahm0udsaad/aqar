@@ -23,6 +23,7 @@ export async function toggleFavorite(propertyId: string): Promise<{ favorite: bo
   const inserted = await query(
     `INSERT INTO loved_properties (user_id, property_id)
      SELECT $1, id FROM properties WHERE id = $2 AND status = 'active' AND moderation_status = 'approved'
+       AND COALESCE(expires_at, 'infinity'::timestamptz) > now()
      ON CONFLICT (user_id, property_id) DO NOTHING RETURNING id`,
     [user.id, propertyId],
   )
@@ -41,6 +42,7 @@ export async function mergeFavorites(ids: string[]): Promise<string[]> {
     await query(
       `INSERT INTO loved_properties (user_id, property_id)
        SELECT $1, p.id FROM properties p WHERE p.id = ANY($2::uuid[]) AND p.status = 'active' AND p.moderation_status = 'approved'
+         AND COALESCE(p.expires_at, 'infinity'::timestamptz) > now()
        ON CONFLICT (user_id, property_id) DO NOTHING`,
       [user.id, clean],
     )

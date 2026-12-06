@@ -4,6 +4,7 @@ import { getAdminUser } from "@/lib/auth/session"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { createDb } from "@/lib/db"
+import { pool, query } from "@/lib/db/pool"
 import type { Database } from "@/lib/supabase/types"
 import sharp from "sharp"
 
@@ -257,7 +258,7 @@ export async function createProperty(
         location: data.location,
         location_en: data.location_en ?? (rawFormData.locationEn || data.location),
         location_ar: data.location_ar ?? (rawFormData.locationAr || data.location),
-        area: data.area,
+        ...(await areaNamesFor(data.areaId, data.area)),
         area_id: data.areaId,
         bedrooms: data.bedrooms,
         bathrooms: data.bathrooms,
@@ -413,6 +414,19 @@ export async function createProperty(
     }
   }
 }
+// The listing keeps its area name in both languages, taken from the chosen area
+async function areaNamesFor(areaId: string | undefined, fallback: string) {
+  if (areaId) {
+    const res = await query<{ name: string; name_ar: string | null; name_en: string | null }>(
+      `SELECT name, name_ar, name_en FROM areas WHERE id = $1`,
+      [areaId],
+    )
+    const a = res.rows[0]
+    if (a) return { area: a.name_en || a.name, area_ar: a.name_ar || a.name, area_en: a.name_en || a.name }
+  }
+  return { area: fallback, area_ar: fallback, area_en: fallback }
+}
+
 // Helper function to delete image from storage
 async function deleteImageFromStorage(url: string): Promise<void> {
   try {
@@ -536,7 +550,7 @@ export async function updateProperty(
       .eq("id", id)
       .single();
 
-    let updateData: any = {
+    const updateData: any = {
       title: data.title,
       title_en: (data.title_en && data.title_en.trim()) || rawFormData.titleEn || data.title,
       title_ar: (data.title_ar && data.title_ar.trim()) || rawFormData.titleAr || data.title,
@@ -548,7 +562,7 @@ export async function updateProperty(
       location: data.location,
       location_en: (data.location_en && data.location_en.trim()) || rawFormData.locationEn || data.location,
       location_ar: (data.location_ar && data.location_ar.trim()) || rawFormData.locationAr || data.location,
-      area: data.area,
+      ...(await areaNamesFor(data.areaId, data.area)),
       area_id: data.areaId,
       bedrooms: data.bedrooms,
       bathrooms: data.bathrooms,
@@ -809,7 +823,7 @@ export async function updateProperty(
   }
 }
 
-export async function deleteProperty(id: string): Promise<{ success: boolean; message: string }> {
+export async function deleteProperty(id: string, reason?: string): Promise<{ success: boolean; message: string }> {
   try {
     const supabase = createDb()
 
@@ -817,6 +831,14 @@ export async function deleteProperty(id: string): Promise<{ success: boolean; me
     if (!admin) {
       return { success: false, message: "Admin access required" }
     }
+
+    // Who posted it, so they can be told once it is gone
+    const ownerRow = await query<{ owner_id: string | null; title: string }>(
+      `SELECT owner_id, COALESCE(NULLIF(title_ar, ''), NULLIF(title_en, ''), title) AS title FROM properties WHERE id = $1`,
+      [id],
+    )
+    const owner = ownerRow.rows[0]
+    const note = typeof reason === "string" ? reason.trim().slice(0, 500) : ""
 
     // First, get all images associated with this property
     const { data: propertyImages } = await supabase
@@ -842,7 +864,23 @@ export async function deleteProperty(id: string): Promise<{ success: boolean; me
       }
     }
 
-    revalidatePath("/admin/properties")
+    if (owner?.owner_id) {
+      await query(
+        `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en, link)
+         VALUES ($1, 'listing_removed', 'تم حذف إعلانك', 'Your listing was removed', $2, $3, '/account/listings')`,
+        [
+          owner.owner_id,
+          `قام فريق الإدارة بحذف إعلانك "${owner.title}".${note ? ` السبب: ${note}` : ""}`,
+          `The admin team removed your listing "${owner.title}".${note ? ` Reason: ${note}` : ""}`,
+        ],
+      ).catch((e) => console.error("Could not notify owner about removed listing:", e))
+    }
+    await query(
+      `INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, details) VALUES ($1, 'listing.delete', 'property', $2, jsonb_build_object('reason', $3::text, 'title', $4::text))`,
+      [admin.id, id, note, owner?.title || null],
+    ).catch(() => {})
+
+    revalidatePath("/", "layout")
     return { success: true, message: "Property deleted successfully" }
   } catch (error) {
     console.error("Error in deleteProperty:", error)
@@ -866,9 +904,9 @@ export async function togglePropertyFeatured(id: string, featured: boolean): Pro
       .eq("id", id)
       .single();
 
-    let updateData: any = { 
-      is_featured: featured, 
-      updated_at: new Date().toISOString() 
+    const updateData: any = {
+      is_featured: featured,
+      updated_at: new Date().toISOString()
     };
 
     // If featuring status changed, recalculate order_index
@@ -1027,4 +1065,93 @@ export async function setMainFeatured(
     console.error("Error in setMainFeatured:", error)
     return { success: false, message: "An unexpected error occurred" }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Admin listing order. Pinned listings (pin_rank 1, 2, 3...) come first on the site in that order;
+// everything else follows by first upload date, newest first.
+
+async function renumberPins(client: { query: (sql: string, params?: unknown[]) => Promise<any> }) {
+  await client.query(
+    `UPDATE properties p SET pin_rank = r.n
+       FROM (SELECT id, row_number() OVER (ORDER BY pin_rank, created_at DESC) AS n FROM properties WHERE pin_rank IS NOT NULL) r
+      WHERE p.id = r.id AND p.pin_rank IS DISTINCT FROM r.n`,
+  )
+}
+
+function revalidateListings() {
+  revalidatePath("/", "layout")
+}
+
+const PinUuid = z.string().uuid()
+
+/** Pin a listing to the end of the pinned list, or unpin it (it goes back to date order). */
+export async function setListingPinned(id: string, pinned: boolean): Promise<{ success: boolean; message: string }> {
+  const admin = await getAdminUser()
+  if (!admin) return { success: false, message: "Admin access required" }
+  if (!PinUuid.safeParse(id).success) return { success: false, message: "Invalid listing" }
+  const client = await pool.connect()
+  try {
+    await client.query("BEGIN")
+    await client.query(`LOCK TABLE properties IN SHARE ROW EXCLUSIVE MODE`)
+    if (pinned) {
+      await client.query(
+        `UPDATE properties SET pin_rank = (SELECT COALESCE(max(pin_rank), 0) + 1 FROM properties) WHERE id = $1 AND pin_rank IS NULL`,
+        [id],
+      )
+    } else {
+      await client.query(`UPDATE properties SET pin_rank = NULL WHERE id = $1`, [id])
+    }
+    await renumberPins(client)
+    await client.query("COMMIT")
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {})
+    console.error("Error in setListingPinned:", error)
+    return { success: false, message: "Failed to update order" }
+  } finally {
+    client.release()
+  }
+  revalidateListings()
+  return { success: true, message: pinned ? "Pinned" : "Unpinned" }
+}
+
+/** Move a pinned listing one place up or down among the pinned listings. */
+export async function moveListingPin(id: string, direction: "up" | "down"): Promise<{ success: boolean; message: string }> {
+  const admin = await getAdminUser()
+  if (!admin) return { success: false, message: "Admin access required" }
+  if (!PinUuid.safeParse(id).success || (direction !== "up" && direction !== "down")) return { success: false, message: "Invalid request" }
+  const client = await pool.connect()
+  try {
+    await client.query("BEGIN")
+    await client.query(`LOCK TABLE properties IN SHARE ROW EXCLUSIVE MODE`)
+    await renumberPins(client)
+    const cur = await client.query(`SELECT pin_rank FROM properties WHERE id = $1`, [id])
+    const rank: number | null = cur.rows[0]?.pin_rank ?? null
+    if (rank !== null) {
+      const target = direction === "up" ? rank - 1 : rank + 1
+      const swap = await client.query(`SELECT id FROM properties WHERE pin_rank = $1`, [target])
+      if (swap.rows[0]) {
+        await client.query(`UPDATE properties SET pin_rank = $2 WHERE id = $1`, [swap.rows[0].id, rank])
+        await client.query(`UPDATE properties SET pin_rank = $2 WHERE id = $1`, [id, target])
+      }
+    }
+    await client.query("COMMIT")
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {})
+    console.error("Error in moveListingPin:", error)
+    return { success: false, message: "Failed to update order" }
+  } finally {
+    client.release()
+  }
+  revalidateListings()
+  return { success: true, message: "Moved" }
+}
+
+/** Drop every manual position: the whole site goes back to date order. */
+export async function clearListingPins(): Promise<{ success: boolean; message: string }> {
+  const admin = await getAdminUser()
+  if (!admin) return { success: false, message: "Admin access required" }
+  await query(`UPDATE properties SET pin_rank = NULL WHERE pin_rank IS NOT NULL`)
+  revalidateListings()
+  return { success: true, message: "Order reset to upload date" }
 }

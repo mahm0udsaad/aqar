@@ -20,6 +20,8 @@ import { updateArea } from "@/lib/actions/areas"
 interface Area {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
   slug: string
   description: string | null
   order_index: number | null
@@ -52,7 +54,9 @@ export function AreasGrid({ areas, lng, dict }: AreasGridProps) {
   const handleToggleActive = async (area: Area) => {
     try {
       const formData = new FormData()
-      formData.append("name", area.name)
+      formData.append("nameAr", area.name_ar || area.name)
+      formData.append("nameEn", area.name_en || area.name)
+      formData.append("imageUrl", area.image_url || "")
       formData.append("description", area.description || "")
       formData.append("orderIndex", area.order_index?.toString() || "0")
       formData.append("isActive", (!area.is_active).toString())
@@ -90,7 +94,8 @@ export function AreasGrid({ areas, lng, dict }: AreasGridProps) {
           <Card key={area.id} className="relative">
             <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
               <div className="space-y-1 flex-1">
-                <CardTitle className="text-lg">{area.name}</CardTitle>
+                <CardTitle className="text-lg">{area.name_ar || area.name}</CardTitle>
+                <p className="text-sm text-muted-foreground" dir="ltr">{area.name_en || area.name}</p>
                 <div className="flex items-center gap-2">
                   <Badge variant={area.is_active ? "default" : "secondary"}>
                     {area.is_active ? (dict.admin.areas?.active || 'Active') : (dict.admin.areas?.inactive || 'Inactive')}

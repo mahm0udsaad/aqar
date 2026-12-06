@@ -46,6 +46,10 @@ export default async function EditListingPage({ params }: { params: Promise<{ ln
     title: str(p.title_ar || p.title_en || p.title),
     description: str(p.description_ar || p.description_en || p.description),
     images: data.images,
+    features: Array.isArray(p.features) ? p.features : [],
+    amenities: Array.isArray(p.amenities) ? p.amenities : [],
+    mapInput: p.location_lat != null && p.location_lng != null ? `${p.location_lat}, ${p.location_lng}` : str(p.location_iframe_url),
+    videos: data.videos,
   }
 
   const [dict, categories, governorates] = await Promise.all([getDictionary(lng), getCategories(), getLocations()])

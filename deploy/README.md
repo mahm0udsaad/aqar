@@ -45,8 +45,8 @@ JavaScript origin `https://www.alakkareya.com`.
 ## Release steps
 
 1. Commit and push the code first (the August 2026 build was lost because its source was never committed).
-2. Back up the database: `pg_dump -Fc` through the tunnel.
-3. Apply new files in `db/migrations/` in order (they are idempotent): `psql -v ON_ERROR_STOP=1 -f db/migrations/NNN_*.sql`.
+2. Back up the database and uploads: `AQAR_BACKUP_DIR=/secure/aqar-backups deploy/backup.sh`.
+3. Apply tracked migrations in order: `deploy/apply-migrations.sh /home/alakkareya/aqar-source`.
    Never run anything from `db/seed/` on production: that is local test data.
 4. Build: `deploy/build-bundle.sh <out-dir> <dir with linux sharp packages>`.
    The Linux `sharp` binaries (`sharp-linux-x64`, `sharp-libvips-linux-x64`) are copied from the host's
@@ -55,6 +55,10 @@ JavaScript origin `https://www.alakkareya.com`.
 6. Upload to `/home/alakkareya/aqar-app.next` with `sftp put -r`.
 7. Swap with SFTP renames: `aqar-app` -> `aqar-app.prev-<date>`, `aqar-app.next` -> `aqar-app`.
 8. Restart: upload an empty `aqar-app/tmp/restart.txt` (or press Restart in cPanel > Setup Node.js App).
-9. Check `/aqar/ar`, a property page, `/aqar/ar/admin` (redirects to login), and an image under `/aqar/uploads/`.
+9. Run `deploy/smoke-test.sh https://www.alakkareya.com/aqar`, then check a property page, admin login, and an uploaded image.
 
 Rollback: rename `aqar-app.prev-<date>` back to `aqar-app` and restart.
+
+## Scheduled backups
+
+Run `deploy/backup.sh` daily from cron with `AQAR_BACKUP_DIR`, `UPLOADS_DIR`, and the PostgreSQL environment variables set. Copy the resulting dated directory to a second machine or storage provider. A backup on the same hosting account is not disaster recovery. Test restoration quarterly with `pg_restore --clean --if-exists` into a separate database and extract `uploads.tar.gz` into a temporary directory before replacing production data.

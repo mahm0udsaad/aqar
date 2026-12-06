@@ -7,8 +7,11 @@ import { getDictionary } from "@/lib/i18n/get-dictionary"
 import { Locale } from "@/lib/i18n/config"
 import Link from "next/link"
 import { getPendingCounts } from "@/lib/actions/moderation"
+import { requireAdminPage } from "@/lib/auth/session"
 
-export default async function AdminDashboard({ params: { lng } }: { params: { lng: Locale } }) {
+export default async function AdminDashboard({ params }: { params: Promise<{ lng: Locale }> }) {
+  const { lng } = await params
+  await requireAdminPage(lng)
   const supabase = createDb()
   const dict = await getDictionary(lng)
 
@@ -25,8 +28,8 @@ export default async function AdminDashboard({ params: { lng } }: { params: { ln
 
   const totalProperties = properties?.length || 0
   const totalCategories = categories?.length || 0
-  const featuredCount = properties?.filter(p => p.is_featured)?.length || 0
-  const totalValue = properties?.reduce((sum, property) => sum + (property.price || 0), 0) || 0
+  const featuredCount = properties?.filter((p: any) => p.is_featured)?.length || 0
+  const totalValue = properties?.reduce((sum: number, property: any) => sum + (property.price || 0), 0) || 0
 
   const stats = [
     {
@@ -115,7 +118,7 @@ export default async function AdminDashboard({ params: { lng } }: { params: { ln
             <CardContent>
               <div className="space-y-4">
                 {featuredProperties && featuredProperties.length > 0 ? (
-                  featuredProperties.map((property, index) => (
+                  featuredProperties.map((property: any, index: number) => (
                     <div key={`featured-${property.id}-${index}`} className="flex items-center justify-between">
                       <div>
                         <p className="font-medium">{(property as any).title_en || (property as any).title_ar}</p>
@@ -141,8 +144,8 @@ export default async function AdminDashboard({ params: { lng } }: { params: { ln
             <CardContent>
               <div className="space-y-4">
                 {categories && categories.length > 0 ? (
-                  categories.map((category, index) => {
-                    const categoryCount = properties?.filter((p) => p.category_id === category.id).length || 0
+                  categories.map((category: any, index: number) => {
+                    const categoryCount = properties?.filter((p: any) => p.category_id === category.id).length || 0
                     return (
                       <div key={`category-${category.id}-${index}`} className="flex items-center justify-between">
                         <div>

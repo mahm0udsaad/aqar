@@ -1,4 +1,5 @@
 "use client"
+import { areaLabel } from "@/lib/utils"
 
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
@@ -16,6 +17,8 @@ import type { SearchFilters as SearchFiltersType } from "@/lib/types"
 interface Area {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
   slug: string
 }
 
@@ -170,7 +173,7 @@ export function SearchFilters({ filters, onFiltersChange, onClearFilters, catego
               const areaKey = areaToKeyMap[area.name] || area.slug
               return (
                 <SelectItem key={area.id} value={area.name}>
-                  {dict.areas[areaKey as keyof typeof dict.areas] || area.name}
+                  {areaLabel(area, lng) || dict.areas[areaKey as keyof typeof dict.areas] || area.name}
                 </SelectItem>
               )
             })}
@@ -334,6 +337,8 @@ export function SearchFilters({ filters, onFiltersChange, onClearFilters, catego
             {filters.area && (
               <Badge variant="secondary" className="flex items-center gap-1">
                 {(() => {
+                  const match = areas.find((a) => a.name === filters.area)
+                  if (match) return areaLabel(match, lng)
                   const areaKey = areaToKeyMap[filters.area]
                   return dict.areas[areaKey as keyof typeof dict.areas] || filters.area
                 })()}

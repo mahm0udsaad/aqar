@@ -11,7 +11,6 @@ types.setTypeParser(1114, (v) => v) // timestamp without tz: keep raw
 types.setTypeParser(1082, (v) => v) // date: keep raw
 
 declare global {
-  // eslint-disable-next-line no-var
   var __aqarPgPool: Pool | undefined
 }
 

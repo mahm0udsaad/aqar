@@ -18,6 +18,7 @@ import Link from "next/link"
 import { createProperty, updateProperty } from "@/lib/actions/properties"
 import { createArea, getAreas } from "@/lib/actions/areas"
 import { toast } from "sonner"
+import { AMENITIES, FEATURES, categoryLabel, featureLabel, tr } from "@/lib/listing-options"
 import type { Database } from "@/lib/supabase/types"
 import { ImageUploadCrop, PropertyImage } from "@/components/admin/image-upload-crop"
 import { VideoUploader, VideoFile } from "@/components/admin/video-uploader"
@@ -42,6 +43,8 @@ type PropertyVideoDB = Database["public"]["Tables"]["property_videos"]["Row"]
 interface Category {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
 }
 
 interface Area {
@@ -64,42 +67,12 @@ interface PropertyFormProps {
   dictAr?: any
 }
 
-const COMMON_FEATURES = [
-  "Air Conditioning",
-  "Balcony", 
-  "Built-in Wardrobes",
-  "Dishwasher",
-  "Floorboards",
-  "Gas Cooking",
-  "Internal Laundry",
-  "Pets Allowed",
-  "Parking",
-  "Garden",
-  "Pool Access",
-  "Gym Access",
-]
-
-const COMMON_AMENITIES = [
-  "Swimming Pool",
-  "Gym",
-  "Security",
-  "Parking",
-  "Garden",
-  "Playground",
-  "BBQ Area",
-  "Tennis Court",
-  "Sauna",
-  "Concierge",
-  "Elevator",
-  "Rooftop Terrace",
-]
-
 export function PropertyForm({ categories, areas, lng, mode, property, dict, dictEn, dictAr }: PropertyFormProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   
   const [formLang, setFormLang] = useState<'en' | 'ar'>(lng === 'ar' ? 'ar' : 'en')
-  const activeDict = formLang === 'ar' ? (dictAr || dict) : (dictEn || dict)
+  const activeDict = lng === 'ar' ? (dictAr || dict) : (dictEn || dict)
   
   const initializeImages = (): PropertyImage[] => {
     if (!property?.property_images) return []
@@ -237,15 +210,16 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
   const [availableAreas, setAvailableAreas] = useState<Area[]>(areas)
   const [showNewAreaInput, setShowNewAreaInput] = useState(false)
   const [newAreaName, setNewAreaName] = useState("")
+  const [newAreaNameEn, setNewAreaNameEn] = useState("")
   const [isCreatingArea, setIsCreatingArea] = useState(false)
 
   // Calculate form completion progress
   const calculateProgress = () => {
     const requiredFields = [
-      formData.title,
-      formData.description,
+      formData.title_ar || formData.title_en,
+      formData.description_ar || formData.description_en,
       formData.price,
-      formData.location,
+      formData.location_ar || formData.location_en,
       formData.areaId,
       formData.bedrooms,
       formData.bathrooms,
@@ -302,8 +276,8 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
 
   // Area management functions
   const handleCreateArea = async () => {
-    if (!newAreaName.trim()) {
-      toast.error("Please enter an area name")
+    if (!newAreaName.trim() || !newAreaNameEn.trim()) {
+      toast.error(lng === "ar" ? "اكتب اسم المنطقة بالعربي والإنجليزي" : "Enter the area name in Arabic and English")
       return
     }
     
@@ -312,7 +286,8 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
     
     try {
       const formData = new FormData()
-      formData.append("name", newAreaName.trim())
+      formData.append("nameAr", newAreaName.trim())
+      formData.append("nameEn", newAreaNameEn.trim())
       formData.append("isActive", "true")
       formData.append("description", "")
       formData.append("orderIndex", "0")
@@ -324,7 +299,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
       console.log("Create area result:", result)
       
       if (result.success) {
-        toast.success(result.message || "Area created successfully!")
+        toast.success(result.message || tr(lng, "تمت إضافة المنطقة", "Area created"))
         
         // Refresh areas list
         try {
@@ -333,7 +308,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
           setAvailableAreas(updatedAreas)
           
           // Find the newly created area and select it
-          const newArea = updatedAreas.find(area => area.name === newAreaName.trim())
+          const newArea = updatedAreas.find((area: any) => area.name === newAreaNameEn.trim())
           if (newArea) {
             setFormData(prev => ({ ...prev, areaId: newArea.id, area: newArea.name }))
             console.log("Selected new area:", newArea)
@@ -344,6 +319,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
         
         // Reset form
         setNewAreaName("")
+        setNewAreaNameEn("")
         setShowNewAreaInput(false)
         
         // Optional: Trigger a page refresh if needed
@@ -354,12 +330,12 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
           const errorMessages = Object.values(result.errors).flat()
           toast.error(`Validation errors: ${errorMessages.join(", ")}`)
         } else {
-          toast.error(result.message || "Failed to create area")
+          toast.error(result.message || tr(lng, "تعذر إضافة المنطقة", "Failed to create area"))
         }
       }
     } catch (error) {
       console.error("Error creating area:", error)
-      toast.error(`Failed to create area: ${error}`)
+      toast.error(tr(lng, "تعذر إضافة المنطقة", "Failed to create area"))
     } finally {
       setIsCreatingArea(false)
     }
@@ -391,9 +367,9 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
       const formDataObj = new FormData()
       
       // Normalize required legacy fields from localized inputs
-      const normalizedTitle = (formData.title || "").trim() || (formData.title_en || "").trim() || (formData.title_ar || "").trim() || ""
-      const normalizedDescription = (formData.description || "").trim() || (formData.description_en || "").trim() || (formData.description_ar || "").trim() || ""
-      const normalizedLocation = (formData.location || "").trim() || (formData.location_en || "").trim() || (formData.location_ar || "").trim() || ""
+      const normalizedTitle = (formData.title_en || "").trim() || (formData.title_ar || "").trim() || (formData.title || "").trim() || ""
+      const normalizedDescription = (formData.description_en || "").trim() || (formData.description_ar || "").trim() || (formData.description || "").trim() || ""
+      const normalizedLocation = (formData.location_en || "").trim() || (formData.location_ar || "").trim() || (formData.location || "").trim() || ""
       
       const toSubmit = {
         ...formData,
@@ -488,10 +464,10 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
           if (result?.errors) {
             setErrors(result.errors)
           }
-          toast.error(result?.message || "An error occurred")
+          toast.error(result?.message || tr(lng, "حدث خطأ", "An error occurred"))
         }
       } catch (error) {
-        toast.error("An unexpected error occurred")
+        toast.error(tr(lng, "حدث خطأ غير متوقع", "An unexpected error occurred"))
       }
     })
   }
@@ -573,7 +549,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                 <TabsContent value="ar" className="space-y-6">
                   <div className="grid grid-cols-1 gap-6">
                     <div className="text-right">
-                      <Label htmlFor="title_ar">العنوان (العربية) *</Label>
+                      <Label htmlFor="title_ar">{tr(lng, "اسم الإعلان (بالعربية) *", "Title (Arabic) *")}</Label>
                       <Input
                         id="title_ar"
                         dir="rtl"
@@ -586,7 +562,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                     </div>
                     
                     <div className="text-right">
-                      <Label htmlFor="description_ar">الوصف (العربية) *</Label>
+                      <Label htmlFor="description_ar">{tr(lng, "الوصف (بالعربية) *", "Description (Arabic) *")}</Label>
                       <Textarea
                         id="description_ar"
                         dir="rtl"
@@ -600,7 +576,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                     </div>
                     
                     <div className="text-right">
-                      <Label htmlFor="location_ar">العنوان (العربية) *</Label>
+                      <Label htmlFor="location_ar">{tr(lng, "العنوان التفصيلي (بالعربية) *", "Address (Arabic) *")}</Label>
                       <Input
                         id="location_ar"
                         dir="rtl"
@@ -615,17 +591,8 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                 </TabsContent>
               </Tabs>
 
-              {/* Legacy fields for backward compatibility */}
+              {/* Category, purpose, owner type, status */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t">
-                <div className="md:col-span-2">
-                  <Label htmlFor="title">{activeDict.admin.properties.form.legacyTitleLabel}</Label>
-                  <Input
-                    id="title"
-                    value={formData.title}
-                    onChange={(e) => handleInputChange("title", e.target.value)}
-                    placeholder={activeDict.admin.properties.form.legacyTitlePlaceholder}
-                  />
-                </div>
 
                 <div>
                   <Label htmlFor="categoryId">{activeDict.admin.properties.form.categoryLabel} *</Label>
@@ -636,7 +603,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                     <SelectContent>
                       {categories.map((category) => (
                         <SelectItem key={category.id} value={category.id}>
-                          {category.name}
+                          {categoryLabel(category, lng)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -665,8 +632,8 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="owner">Owner</SelectItem>
-                      <SelectItem value="broker">Broker</SelectItem>
+                      <SelectItem value="owner">{tr(lng, "مالك", "Owner")}</SelectItem>
+                      <SelectItem value="broker">{tr(lng, "وسيط", "Broker")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -834,15 +801,6 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <Label htmlFor="location">{activeDict.admin.properties.form.legacyLocationLabel}</Label>
-                  <Input
-                    id="location"
-                    value={formData.location}
-                    onChange={(e) => handleInputChange("location", e.target.value)}
-                    placeholder={activeDict.admin.properties.form.legacyLocationPlaceholder}
-                  />
-                </div>
 
                 <div>
                   <Label htmlFor="areaId">{activeDict.admin.properties.form.areaDistrictLabel}</Label>
@@ -855,7 +813,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                         <SelectContent>
                           {availableAreas.map((area) => (
                             <SelectItem key={area.id} value={area.id}>
-                              {area.name}
+                              {(area as any).name_ar && (area as any).name_ar !== area.name ? `${(area as any).name_ar} / ${area.name}` : area.name}
                             </SelectItem>
                           ))}
                           <SelectItem value="add_new" className="text-blue-600 font-medium">
@@ -871,16 +829,25 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                     <div className="space-y-2">
                       <div className="flex gap-2">
                         <Input
-                          placeholder={activeDict.admin.properties.form.newAreaNamePlaceholder}
+                          dir="rtl"
+                          placeholder="الاسم بالعربي"
                           value={newAreaName}
                           onChange={(e) => setNewAreaName(e.target.value)}
+                          onKeyPress={(e) => e.key === "Enter" && (e.preventDefault(), handleCreateArea())}
+                          disabled={isCreatingArea}
+                        />
+                        <Input
+                          dir="ltr"
+                          placeholder={tr(lng, "الاسم بالإنجليزي", "English name")}
+                          value={newAreaNameEn}
+                          onChange={(e) => setNewAreaNameEn(e.target.value)}
                           onKeyPress={(e) => e.key === "Enter" && (e.preventDefault(), handleCreateArea())}
                           disabled={isCreatingArea}
                         />
                         <Button 
                           type="button" 
                           onClick={handleCreateArea}
-                          disabled={!newAreaName.trim() || isCreatingArea}
+                          disabled={!newAreaName.trim() || !newAreaNameEn.trim() || isCreatingArea}
                           size="sm"
                         >
                           {isCreatingArea ? (
@@ -895,6 +862,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                           onClick={() => {
                             setShowNewAreaInput(false)
                             setNewAreaName("")
+                            setNewAreaNameEn("")
                           }}
                           size="sm"
                         >
@@ -1009,11 +977,11 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="15 minutes">15 minutes</SelectItem>
-                      <SelectItem value="30 minutes">30 minutes</SelectItem>
-                      <SelectItem value="1 hour">1 hour</SelectItem>
-                      <SelectItem value="2 hours">2 hours</SelectItem>
-                      <SelectItem value="1 day">1 day</SelectItem>
+                      <SelectItem value="15 minutes">{tr(lng, "١٥ دقيقة", "15 minutes")}</SelectItem>
+                      <SelectItem value="30 minutes">{tr(lng, "٣٠ دقيقة", "30 minutes")}</SelectItem>
+                      <SelectItem value="1 hour">{tr(lng, "ساعة", "1 hour")}</SelectItem>
+                      <SelectItem value="2 hours">{tr(lng, "ساعتين", "2 hours")}</SelectItem>
+                      <SelectItem value="1 day">{tr(lng, "يوم", "1 day")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1030,16 +998,16 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
               </CardTitle>
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
-                  Upload high-quality images to showcase your property. The first image will be used as the main image.
+                  {tr(lng, "ارفع صورًا واضحة للعقار. أول صورة هي الصورة الرئيسية.", "Upload clear photos of the property. The first photo is the main one.")}
                 </p>
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                  <h4 className="text-sm font-medium text-blue-900 mb-2">📷 Image Guidelines:</h4>
+                  <h4 className="text-sm font-medium text-blue-900 mb-2">{tr(lng, "📷 إرشادات الصور:", "📷 Photo guidelines:")}</h4>
                   <ul className="text-xs text-blue-800 space-y-1">
-                    <li>• <strong>Recommended size:</strong> 1200×800 pixels (16:9 ratio)</li>
-                    <li>• <strong>Maximum file size:</strong> 5MB per image</li>
-                    <li>• <strong>Supported formats:</strong> JPG, PNG, WebP</li>
-                    <li>• <strong>Best practices:</strong> High-quality, well-lit, multiple angles</li>
-                    <li>• <strong>Main image:</strong> Choose the most attractive view as main</li>
+                    <li>• {tr(lng, "المقاس المقترح: 1200×800 بكسل (نسبة 16:9)", "Suggested size: 1200×800 pixels (16:9)")}</li>
+                    <li>• {tr(lng, "أقصى حجم: 5 ميجابايت للصورة", "Up to 5MB per photo")}</li>
+                    <li>• {tr(lng, "الصيغ: JPG و PNG و WebP", "Formats: JPG, PNG, WebP")}</li>
+                    <li>• {tr(lng, "صور بإضاءة جيدة ومن أكثر من زاوية", "Well lit, from several angles")}</li>
+                    <li>• {tr(lng, "اختر أجمل لقطة كصورة رئيسية", "Pick the best shot as the main photo")}</li>
                   </ul>
                 </div>
               </div>
@@ -1080,7 +1048,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
               <div>
                 <Label>{activeDict.admin.properties.form.quickAddFeatures}</Label>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {COMMON_FEATURES.map((feature) => (
+                  {FEATURES.map(({ value: feature }) => (
                     <Button
                       key={feature}
                       type="button"
@@ -1090,7 +1058,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                         selectedFeatures.includes(feature) ? removeFeature(feature) : addFeature(feature)
                       }
                     >
-                      {feature}
+                      {featureLabel(feature, lng)}
                     </Button>
                   ))}
                 </div>
@@ -1114,7 +1082,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                   <div className="flex flex-wrap gap-2 mt-2">
                     {selectedFeatures.map((feature) => (
                       <Badge key={feature} variant="secondary" className="flex items-center gap-1">
-                        {feature}
+                        {featureLabel(feature, lng)}
                         <Button
                           type="button"
                           variant="ghost"
@@ -1141,7 +1109,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
               <div>
                 <Label>{activeDict.admin.properties.form.quickAddAmenities}</Label>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {COMMON_AMENITIES.map((amenity) => (
+                  {AMENITIES.map(({ value: amenity }) => (
                     <Button
                       key={amenity}
                       type="button"
@@ -1151,7 +1119,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                         selectedAmenities.includes(amenity) ? removeAmenity(amenity) : addAmenity(amenity)
                       }
                     >
-                      {amenity}
+                      {featureLabel(amenity, lng)}
                     </Button>
                   ))}
                 </div>
@@ -1175,7 +1143,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                   <div className="flex flex-wrap gap-2 mt-2">
                     {selectedAmenities.map((amenity) => (
                       <Badge key={amenity} variant="secondary" className="flex items-center gap-1">
-                        {amenity}
+                        {featureLabel(amenity, lng)}
                         <Button
                           type="button"
                           variant="ghost"
@@ -1296,17 +1264,17 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Info className="w-4 h-4" />
-              Quick Tips
+              {tr(lng, "نصائح سريعة", "Quick tips")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="text-sm space-y-2">
-              <p>• Fill both English and Arabic content for better reach</p>
-              <p>• Use high-quality images for better engagement</p>
-              <p>• Write detailed descriptions highlighting unique features</p>
-              <p>• Set competitive pricing based on market research</p>
-              <p>• Include accurate contact information</p>
-              <p>• Add location coordinates for map display</p>
+              <p>• {tr(lng, "اكتب البيانات بالعربي والإنجليزي ليصل الإعلان لعدد أكبر", "Fill both English and Arabic content for better reach")}</p>
+              <p>• {tr(lng, "الصور الواضحة تجذب مشاهدات أكثر", "Use high-quality images for better engagement")}</p>
+              <p>• {tr(lng, "اكتب وصفًا مفصلًا يوضح مميزات العقار", "Write detailed descriptions highlighting unique features")}</p>
+              <p>• {tr(lng, "حدد سعرًا مناسبًا لأسعار السوق", "Set competitive pricing based on market research")}</p>
+              <p>• {tr(lng, "تأكد من صحة بيانات التواصل", "Include accurate contact information")}</p>
+              <p>• {tr(lng, "أضف موقع العقار على الخريطة", "Add location coordinates for map display")}</p>
             </div>
           </CardContent>
         </Card>

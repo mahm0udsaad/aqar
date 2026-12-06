@@ -1,6 +1,8 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
+import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -27,16 +29,20 @@ interface DeletePropertyButtonProps {
 export function DeletePropertyButton({ propertyId, dict }: DeletePropertyButtonProps) {
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
+  const [reason, setReason] = useState("")
+  const router = useRouter()
 
   const handleDelete = () => {
     console.log('Delete confirmed for property:', propertyId)
     startTransition(async () => {
       try {
-        const result = await deleteProperty(propertyId)
+        const result = await deleteProperty(propertyId, reason)
         
         if (result.success) {
           toast.success(result.message)
           setOpen(false)
+          setReason("")
+          router.refresh()
         } else {
           toast.error(result.message)
         }
@@ -88,6 +94,22 @@ export function DeletePropertyButton({ propertyId, dict }: DeletePropertyButtonP
             {dict.admin.properties.delete.confirmation}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <div className="space-y-2">
+          <label htmlFor={`delete-reason-${propertyId}`} className="text-sm font-medium">
+            سبب الحذف (يظهر لصاحب الإعلان في الإشعارات) / Reason shown to the owner
+          </label>
+          <Textarea
+            id={`delete-reason-${propertyId}`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+            rows={3}
+            placeholder="مثال: الإعلان مكرر / Example: duplicate listing"
+          />
+          <p className="text-xs text-muted-foreground">
+            لو الإعلان مرفوع من مستخدم، هيوصله إشعار في صفحته إن الإدارة حذفت الإعلان. / If a user posted it, they get a notice on their account.
+          </p>
+        </div>
         <AlertDialogFooter>
           <AlertDialogCancel>
             {dict.admin.properties.delete.cancel}

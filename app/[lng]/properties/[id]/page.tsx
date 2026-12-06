@@ -1,4 +1,4 @@
-import { assetUrl } from "@/lib/utils"
+import { assetUrl, areaLabel } from "@/lib/utils"
 import { notFound } from "next/navigation"
 import { getPropertyById } from "@/lib/supabase/queries"
 import { PropertyDetails } from "@/components/property-details"
@@ -41,12 +41,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     ? ((property as any).description_ar || (property as any).description_en || property.description)
     : ((property as any).description_en || (property as any).description_ar || property.description)
 
-  const title = `${localizedTitle} - ${localizedLocation}, ${property.area}`;
+  const title = `${localizedTitle} - ${localizedLocation}, ${areaLabel(property as any, lng)}`;
   const description = localizedDescription.substring(0, 160);
   const keywords = [
     localizedTitle,
     localizedLocation,
-    property.area,
+    areaLabel(property as any, lng),
     (property.categories as any)?.name || (property.categories as any)?.name_en || (property.categories as any)?.name_ar,
     property.property_type === "rent" ? (lng === "ar" ? "إيجار" : "rent") : (lng === "ar" ? "بيع" : "sale"),
     "Egypt",
@@ -79,6 +79,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       description: description,
       images: [imageUrl],
     },
+    alternates: { canonical: `/${lng}/properties/${id}` },
   };
 }
 
@@ -110,10 +111,26 @@ export default async function PropertyPage({ params }: PropertyPageProps) {
 
   const category = property.categories
   const similar = await getSimilarListings(property.id, 4)
+  const localizedTitle = lng === "ar" ? ((property as any).title_ar || (property as any).title_en || property.title) : ((property as any).title_en || (property as any).title_ar || property.title)
+  const localizedDescription = lng === "ar" ? ((property as any).description_ar || (property as any).description_en || property.description) : ((property as any).description_en || (property as any).description_ar || property.description)
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@type": "RealEstateListing",
+    name: localizedTitle,
+    description: localizedDescription,
+    url: `${process.env.NEXT_PUBLIC_SITE_URL || "https://www.alakkareya.com/aqar"}/${lng}/properties/${property.id}`,
+    image: property.property_images?.map((image) => assetUrl(image.url)) || [],
+    datePosted: (property as any).published_at || property.created_at,
+    offers: { "@type": "Offer", price: property.price, priceCurrency: "EGP", availability: "https://schema.org/InStock" },
+    floorSize: { "@type": "QuantitativeValue", value: property.size, unitCode: "MTK" },
+    numberOfBedrooms: property.bedrooms,
+    numberOfBathroomsTotal: property.bathrooms,
+  }
 
   return (
     <div className="min-h-screen bg-background">
       <Navbar lng={lng} dict={dict} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Breadcrumb */}
         <div className="flex items-center text-sm text-muted-foreground mb-6">
@@ -121,7 +138,7 @@ export default async function PropertyPage({ params }: PropertyPageProps) {
           <span className="mx-2">/</span>
           <span>{lng === "ar" ? (category as any)?.name_ar || category?.name : (category as any)?.name_en || category?.name}</span>
           <span className="mx-2">/</span>
-          <span>{property.area}</span>
+          <span>{areaLabel(property as any, lng)}</span>
           <span className="mx-2">/</span>
           <span className="text-foreground">{(lng === "ar" ? (property as any).title_ar : (property as any).title_en)}</span>
         </div>

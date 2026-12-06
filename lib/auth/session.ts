@@ -1,5 +1,6 @@
 import "server-only"
 import { cache } from "react"
+import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { getProfileById, type UserProfile } from "./profiles"
 
@@ -32,4 +33,17 @@ export async function requireAdmin(): Promise<UserProfile> {
   const admin = await getAdminUser()
   if (!admin) throw new UnauthorizedError()
   return admin
+}
+
+/**
+ * Guard for admin pages. Checks the role in the database, so someone made admin a moment ago
+ * gets in without signing out, and someone whose admin access was removed is turned away at once.
+ * Every admin page calls this itself, because the admin layout is skipped on client-side navigation.
+ */
+export async function requireAdminPage(lng: string): Promise<UserProfile> {
+  const user = await getCurrentUser()
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || ""
+  if (!user) redirect(`/${lng}/auth/login?redirectTo=${encodeURIComponent(`${basePath}/${lng}/admin`)}`)
+  if (user.role !== "admin") redirect(`/${lng}`)
+  return user
 }

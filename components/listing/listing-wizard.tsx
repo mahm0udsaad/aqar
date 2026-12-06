@@ -17,8 +17,12 @@ import {
   ImagePlus,
   Loader2,
   MapPin,
+  Navigation,
+  Plus,
   Star,
   Trash2,
+  Video,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,15 +33,22 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuth } from "@/lib/auth/auth-context"
 import { getLocations, type LocationOption } from "@/lib/actions/locations"
-import { submitListing, uploadListingPhoto } from "@/lib/actions/listings"
+import { previewMapLink, submitListing, uploadListingPhoto } from "@/lib/actions/listings"
 import { compressImage, toLatinDigits } from "@/lib/client-image"
 import {
+  AMENITIES,
   CATEGORY_SINGULAR,
+  FEATURES,
   FINISHING,
+  MAX_LISTING_VIDEOS,
   MAX_PHOTOS,
   MIN_PHOTOS,
   PAYMENT_TYPES,
   categoryLabel,
+  featureLabel,
+  isCommercialCategory,
+  isLandCategory,
+  mapEmbedFromInput,
   suggestTitle,
   tr,
 } from "@/lib/listing-options"
@@ -73,10 +84,18 @@ export interface WizardInitial {
   title: string
   description: string
   images: Photo[]
+  features: string[]
+  amenities: string[]
+  /** Google Maps link / embed code / "lat, lng" (optional) */
+  mapInput: string
+  videos: string[]
 }
 
 type Photo = { url: string; thumbnailUrl: string }
 type Uploading = { key: string; name: string; preview: string; progress: number; error?: string }
+type VideoUploading = { key: string; name: string; progress: number; error?: string }
+const MAX_VIDEO_MB = 100
+const LAST_STEP = 6
 
 const EMPTY: Omit<WizardInitial, "id"> = {
   propertyType: "sale",
@@ -98,6 +117,10 @@ const EMPTY: Omit<WizardInitial, "id"> = {
   title: "",
   description: "",
   images: [],
+  features: [],
+  amenities: [],
+  mapInput: "",
+  videos: [],
 }
 
 const DRAFT_KEY = "aqar-listing-draft-v1"
@@ -133,7 +156,15 @@ export function ListingWizard({
   const [restored, setRestored] = useState(false)
   const titleTouched = useRef(!!initial?.title)
 
-  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }))
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
+    setForm((f) => ({ ...f, [key]: value }))
+    setErrors((e) => {
+      if (!e[key as string]) return e
+      const next = { ...e }
+      delete next[key as string]
+      return next
+    })
+  }
 
   // ---- draft: restore once, then save on every change (new listings only)
   useEffect(() => {
@@ -143,7 +174,7 @@ export function ListingWizard({
       if (raw) {
         const draft = JSON.parse(raw)
         setForm({ ...EMPTY, ...draft.form })
-        if (typeof draft.step === "number") setStep(Math.min(draft.step, 5))
+        if (typeof draft.step === "number") setStep(Math.min(draft.step, LAST_STEP))
         if (draft.form?.title) titleTouched.current = true
         if (draft.form?.areaText && !draft.form?.cityId) setCityMode("other")
       }
@@ -179,7 +210,8 @@ export function ListingWizard({
   const governorate = governorates.find((g) => g.id === form.governorateId)
   const city = cities.find((c) => c.id === form.cityId)
   const placeName = (cityMode === "other" ? form.areaText : city ? (lng === "ar" ? city.name_ar : city.name_en) : "") || (governorate ? (lng === "ar" ? governorate.name_ar : governorate.name_en) : "")
-  const isLand = category?.slug === "land"
+  const isLand = isLandCategory(category)
+  const isCommercial = isCommercialCategory(category)
   const isSale = form.propertyType === "sale"
   const priceNum = Number(form.price) || 0
   const sizeNum = Number(form.size) || 0
@@ -267,6 +299,91 @@ export function ListingWizard({
       return { ...f, images }
     })
 
+  // ---- map: preview whatever was pasted (short share links are expanded on the server)
+  const [mapState, setMapState] = useState<{ status: "idle" | "checking" | "ok" | "bad"; url?: string }>({ status: "idle" })
+  const [locating, setLocating] = useState(false)
+  useEffect(() => {
+    const input = form.mapInput.trim()
+    if (!input) return setMapState({ status: "idle" })
+    const local = mapEmbedFromInput(input)
+    if (local) return setMapState({ status: "ok", url: local.url })
+    setMapState({ status: "checking" })
+    let alive = true
+    const timer = setTimeout(async () => {
+      const res = await previewMapLink(input).catch(() => null)
+      if (alive) setMapState(res ? { status: "ok", url: res.url } : { status: "bad" })
+    }, 600)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [form.mapInput])
+
+  const locateMe = () => {
+    if (!navigator.geolocation) return toast.error(t("المتصفح لا يدعم تحديد الموقع", "Your browser can't share its location"))
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false)
+        set("mapInput", `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`)
+      },
+      () => {
+        setLocating(false)
+        toast.error(t("لم نتمكن من تحديد موقعك. اسمح للمتصفح بالوصول للموقع أو الصق رابط الخريطة.", "Couldn't get your location. Allow location access or paste a map link."))
+      },
+      { enableHighAccuracy: true, timeout: 15000 },
+    )
+  }
+
+  // ---- videos (optional)
+  const [videoUploads, setVideoUploads] = useState<VideoUploading[]>([])
+  const videoInput = useRef<HTMLInputElement>(null)
+  const uploadVideo = (file: File) => {
+    const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    if (!file.type.startsWith("video/")) return toast.error(t("الملف ليس فيديو", "That file is not a video"))
+    if (file.size > MAX_VIDEO_MB * 1024 * 1024) return toast.error(t(`الفيديو أكبر من ${MAX_VIDEO_MB} ميجا`, `Video is larger than ${MAX_VIDEO_MB}MB`))
+    setVideoUploads((v) => [...v, { key, name: file.name, progress: 0 }])
+    const fd = new FormData()
+    fd.append("file", file)
+    const xhr = new XMLHttpRequest()
+    xhr.open("POST", `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/uploads/video`)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) setVideoUploads((v) => v.map((x) => (x.key === key ? { ...x, progress: Math.round((e.loaded / e.total) * 100) } : x)))
+    }
+    xhr.onload = () => {
+      let body: any = null
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {}
+      if (xhr.status >= 200 && xhr.status < 300 && body?.url) {
+        setForm((f) => ({ ...f, videos: [...f.videos, body.url].slice(0, MAX_LISTING_VIDEOS) }))
+        setVideoUploads((v) => v.filter((x) => x.key !== key))
+      } else {
+        setVideoUploads((v) => v.map((x) => (x.key === key ? { ...x, error: body?.error || t("فشل رفع الفيديو", "Video upload failed") } : x)))
+      }
+    }
+    xhr.onerror = () => setVideoUploads((v) => v.map((x) => (x.key === key ? { ...x, error: t("فشل رفع الفيديو", "Video upload failed") } : x)))
+    xhr.send(fd)
+  }
+  const pickVideos = (files: FileList | null) => {
+    if (!files) return
+    const room = MAX_LISTING_VIDEOS - form.videos.length - videoUploads.filter((u) => !u.error).length
+    const list = Array.from(files)
+    if (list.length > room) toast.error(t(`الحد الأقصى ${MAX_LISTING_VIDEOS} فيديوهات`, `Up to ${MAX_LISTING_VIDEOS} videos`))
+    list.slice(0, Math.max(0, room)).forEach(uploadVideo)
+  }
+
+  // ---- features & amenities
+  const [customFeature, setCustomFeature] = useState("")
+  const toggleIn = (key: "features" | "amenities", value: string) =>
+    setForm((f) => ({ ...f, [key]: f[key].includes(value) ? f[key].filter((x) => x !== value) : [...f[key], value] }))
+  const addCustom = () => {
+    const v = customFeature.trim().slice(0, 60)
+    if (!v) return
+    setForm((f) => ({ ...f, features: f.features.includes(v) ? f.features : [...f.features, v].slice(0, 40) }))
+    setCustomFeature("")
+  }
+
   // ---- validation per step
   const validate = (s: number): Record<string, string> => {
     const e: Record<string, string> = {}
@@ -279,15 +396,17 @@ export function ListingWizard({
       if (cityMode === "list" && !form.cityId) e.cityId = t("اختر المنطقة", "Choose the area")
       if (cityMode === "other" && form.areaText.trim().length < 2) e.areaText = t("اكتب اسم المنطقة", "Type the area name")
       if (form.address.trim().length < 3) e.address = t("اكتب العنوان (الشارع أو الكمبوند)", "Type the address (street or compound)")
+      if (form.mapInput.trim() && mapState.status === "bad") e.mapInput = t("رابط الخريطة غير صحيح، أو امسحه لو مش عايز تضيف خريطة", "The map link isn't valid. Fix it or clear it")
+      if (form.mapInput.trim() && mapState.status === "checking") e.mapInput = t("لحظة، بنتأكد من رابط الخريطة", "One moment, checking the map link")
     }
     if (s === 2) {
       if (!priceNum || priceNum <= 0) e.price = req
       if (!sizeNum || sizeNum <= 0) e.size = req
-      if (!isLand) {
+      if (!isLand && !isCommercial) {
         if (form.bedrooms === "") e.bedrooms = req
         if (form.bathrooms === "") e.bathrooms = req
       }
-      if (!form.finishing) e.finishing = t("اختر التشطيب", "Choose the finishing")
+      if (!isLand && !form.finishing) e.finishing = t("اختر التشطيب", "Choose the finishing")
       if (isSale) {
         if (!form.paymentType) e.paymentType = t("اختر طريقة الدفع", "Choose the payment method")
         if (form.paymentType && form.paymentType !== "cash") {
@@ -297,11 +416,12 @@ export function ListingWizard({
         }
       }
     }
-    if (s === 3) {
+    if (s === 4) {
+      if (videoUploads.some((u) => !u.error)) e.videos = t("انتظر حتى يكتمل رفع الفيديو", "Wait for the video to finish uploading")
       if (form.images.length < MIN_PHOTOS) e.images = t(`أضف ${MIN_PHOTOS} صور على الأقل`, `Add at least ${MIN_PHOTOS} photos`)
       if (uploads.some((u) => !u.error) || editQueue.length) e.images = t("انتظر حتى يكتمل رفع الصور", "Wait for the photos to finish uploading")
     }
-    if (s === 4) {
+    if (s === 5) {
       if (form.title.trim().length < 8) e.title = t("العنوان قصير (8 أحرف على الأقل)", "Title is too short (at least 8 characters)")
       if (form.description.trim().length < 20) e.description = t("اكتب وصفاً من 20 حرفاً على الأقل", "Write at least 20 characters")
     }
@@ -315,7 +435,7 @@ export function ListingWizard({
       toast.error(Object.values(e)[0])
       return
     }
-    setStep((s) => Math.min(5, s + 1))
+    setStep((s) => Math.min(LAST_STEP, s + 1))
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
@@ -326,7 +446,7 @@ export function ListingWizard({
   }
 
   const publish = () => {
-    for (let s = 0; s <= 4; s++) {
+    for (let s = 0; s < LAST_STEP; s++) {
       const e = validate(s)
       if (Object.keys(e).length) {
         setErrors(e)
@@ -354,13 +474,17 @@ export function ListingWizard({
         totalFloors: form.totalFloors === "" ? null : Number(form.totalFloors),
         bedrooms: isLand ? 0 : Number(form.bedrooms || 0),
         bathrooms: isLand ? 0 : Number(form.bathrooms || 0),
-        finishing: form.finishing as any,
+        finishing: isLand ? null : (form.finishing as any),
         paymentType: isSale ? (form.paymentType as any) : null,
         downPayment: isSale && form.paymentType !== "cash" && form.downPayment !== "" ? Number(form.downPayment) : null,
         installmentYears: isSale && form.paymentType !== "cash" && form.installmentYears ? Number(form.installmentYears) : null,
         title: form.title,
         description: form.description,
         images: form.images,
+        features: isLand ? [] : form.features,
+        amenities: form.amenities,
+        mapInput: form.mapInput.trim(),
+        videos: form.videos,
       })
       if (!res.success) {
         toast.error(res.message)
@@ -387,7 +511,8 @@ export function ListingWizard({
     t("الغرض والنوع", "Purpose & type"),
     t("الموقع", "Location"),
     t("التفاصيل", "Details"),
-    t("الصور", "Photos"),
+    t("المميزات والمرافق", "Features & amenities"),
+    t("الصور والفيديو", "Photos & video"),
     t("العنوان والوصف", "Title & description"),
     t("معاينة ونشر", "Preview & publish"),
   ]
@@ -569,6 +694,51 @@ export function ListingWizard({
                 <p className="text-xs text-muted-foreground mt-1">{t("لا تكتب رقم الشقة. يظهر العنوان للزوار.", "Don't include the flat number. Visitors can see the address.")}</p>
                 {fieldError("address")}
               </div>
+
+              <div className="rounded-lg border p-4 space-y-3">
+                <div>
+                  <Label className="block font-semibold">
+                    {t("الموقع على الخريطة", "Location on the map")} <span className="text-muted-foreground font-normal">{t("(اختياري)", "(optional)")}</span>
+                  </Label>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t(
+                      "افتح خرائط جوجل، اختار مكان العقار، اضغط مشاركة وانسخ الرابط والصقه هنا. أو لو أنت في العقار دلوقتي استخدم موقعك الحالي.",
+                      "Open Google Maps, pick the property, tap Share, copy the link and paste it here. Or, if you are at the property now, use your current location.",
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    dir="ltr"
+                    value={form.mapInput}
+                    onChange={(e) => set("mapInput", e.target.value)}
+                    placeholder="https://maps.app.goo.gl/..."
+                    className={cn("h-11", errors.mapInput && "border-destructive")}
+                  />
+                  <Button type="button" variant="outline" className="h-11 gap-2 shrink-0" onClick={locateMe} disabled={locating}>
+                    {locating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Navigation className="w-4 h-4" />}
+                    {t("موقعي الحالي", "My location")}
+                  </Button>
+                  {form.mapInput && (
+                    <Button type="button" variant="ghost" className="h-11 shrink-0" onClick={() => set("mapInput", "")}>
+                      {t("مسح", "Clear")}
+                    </Button>
+                  )}
+                </div>
+                {fieldError("mapInput")}
+                {mapState.status === "checking" && (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    {t("بنجيب الخريطة…", "Loading the map…")}
+                  </p>
+                )}
+                {mapState.status === "bad" && !errors.mapInput && (
+                  <p className="text-sm text-destructive">{t("الرابط ده مش رابط خرائط جوجل.", "That isn't a Google Maps link.")}</p>
+                )}
+                {mapState.status === "ok" && mapState.url && (
+                  <iframe src={mapState.url} className="w-full h-56 rounded-md border" loading="lazy" referrerPolicy="no-referrer-when-downgrade" title={t("الخريطة", "Map")} />
+                )}
+              </div>
             </>
           )}
 
@@ -592,12 +762,12 @@ export function ListingWizard({
               {!isLand && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                   <div>
-                    <Label className="mb-2 block">{t("الغرف", "Bedrooms")}</Label>
-                    {numberInput("bedrooms", { placeholder: "3" })}
+                    <Label className="mb-2 block">{isCommercial ? t("الغرف (اختياري)", "Rooms (optional)") : t("الغرف", "Bedrooms")}</Label>
+                    {numberInput("bedrooms", { placeholder: isCommercial ? "0" : "3" })}
                     {fieldError("bedrooms")}
                   </div>
                   <div>
-                    <Label className="mb-2 block">{t("الحمامات", "Bathrooms")}</Label>
+                    <Label className="mb-2 block">{isCommercial ? t("الحمامات (اختياري)", "Bathrooms (optional)") : t("الحمامات", "Bathrooms")}</Label>
                     {numberInput("bathrooms", { placeholder: "2" })}
                     {fieldError("bathrooms")}
                   </div>
@@ -612,13 +782,15 @@ export function ListingWizard({
                 </div>
               )}
 
-              <div>
-                <Label className="mb-2 block">{t("التشطيب", "Finishing")}</Label>
-                <div className="flex flex-wrap gap-2">
-                  {FINISHING.map((f) => chip(form.finishing === f.value, () => set("finishing", f.value), lng === "ar" ? f.ar : f.en, f.value))}
+              {!isLand && (
+                <div>
+                  <Label className="mb-2 block">{t("التشطيب", "Finishing")}</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {FINISHING.map((f) => chip(form.finishing === f.value, () => set("finishing", f.value), lng === "ar" ? f.ar : f.en, f.value))}
+                  </div>
+                  {fieldError("finishing")}
                 </div>
-                {fieldError("finishing")}
-              </div>
+              )}
 
               {isSale && (
                 <div className="space-y-4">
@@ -650,6 +822,44 @@ export function ListingWizard({
 
           {step === 3 && (
             <>
+              {!isLand && (
+                <div>
+                  <Label className="text-base block">{t("مميزات العقار", "Property features")}</Label>
+                  <p className="text-xs text-muted-foreground mb-3">{t("اختار كل اللي موجود في الوحدة نفسها (اختياري).", "Pick what the unit itself has (optional).")}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {FEATURES.map((f) => chip(form.features.includes(f.value), () => toggleIn("features", f.value), lng === "ar" ? f.ar : f.en, f.value))}
+                    {form.features
+                      .filter((v) => !FEATURES.some((f) => f.value === v))
+                      .map((v) => chip(true, () => toggleIn("features", v), <span className="flex items-center gap-1">{v}<X className="w-3 h-3" /></span>, v))}
+                  </div>
+                  <div className="flex gap-2 mt-3 max-w-md">
+                    <Input
+                      value={customFeature}
+                      onChange={(e) => setCustomFeature(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())}
+                      maxLength={60}
+                      placeholder={t("ميزة تانية مش موجودة؟ اكتبها هنا", "Something else? Type it here")}
+                      className="h-10"
+                    />
+                    <Button type="button" variant="outline" className="h-10 gap-1 shrink-0" onClick={addCustom} disabled={!customFeature.trim()}>
+                      <Plus className="w-4 h-4" />
+                      {t("إضافة", "Add")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div>
+                <Label className="text-base block">{isLand ? t("الخدمات حول الأرض", "Services around the land") : t("مرافق المبنى أو الكمبوند", "Building or compound amenities")}</Label>
+                <p className="text-xs text-muted-foreground mb-3">{t("اختياري", "Optional")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {AMENITIES.map((a) => chip(form.amenities.includes(a.value), () => toggleIn("amenities", a.value), lng === "ar" ? a.ar : a.en, a.value))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 4 && (
+            <>
               <div
                 {...getRootProps()}
                 className={cn(
@@ -670,7 +880,6 @@ export function ListingWizard({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {form.images.map((img, i) => (
                   <div key={img.url} className="relative rounded-lg overflow-hidden border aspect-[4/3] group">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={assetUrl(img.thumbnailUrl)} alt="" className="w-full h-full object-cover" />
                     {i === 0 && (
                       <span className="absolute top-2 start-2 bg-primary text-primary-foreground text-xs rounded px-2 py-0.5 flex items-center gap-1">
@@ -701,7 +910,6 @@ export function ListingWizard({
                 ))}
                 {uploads.map((u) => (
                   <div key={u.key} className="relative rounded-lg overflow-hidden border aspect-[4/3]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={u.preview} alt="" className="w-full h-full object-cover opacity-50" />
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center">
                       {u.error ? (
@@ -763,10 +971,79 @@ export function ListingWizard({
               <p className="text-sm text-muted-foreground">
                 {t(`${form.images.length} من ${MIN_PHOTOS} صور مطلوبة على الأقل`, `${form.images.length} of at least ${MIN_PHOTOS} photos`)}
               </p>
+
+              <div className="rounded-lg border p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label className="block font-semibold">
+                      {t("فيديو للعقار", "Property video")} <span className="text-muted-foreground font-normal">{t("(اختياري)", "(optional)")}</span>
+                    </Label>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {t(`لحد ${MAX_LISTING_VIDEOS} فيديوهات، كل فيديو أقل من ${MAX_VIDEO_MB} ميجا (MP4 أو MOV).`, `Up to ${MAX_LISTING_VIDEOS} videos, each under ${MAX_VIDEO_MB}MB (MP4 or MOV).`)}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="gap-2 shrink-0"
+                    onClick={() => videoInput.current?.click()}
+                    disabled={form.videos.length + videoUploads.filter((u) => !u.error).length >= MAX_LISTING_VIDEOS}
+                  >
+                    <Video className="w-4 h-4" />
+                    {t("أضف فيديو", "Add video")}
+                  </Button>
+                  <input
+                    ref={videoInput}
+                    type="file"
+                    accept="video/mp4,video/quicktime,video/webm"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      pickVideos(e.target.files)
+                      e.target.value = ""
+                    }}
+                  />
+                </div>
+                {fieldError("videos")}
+                {(form.videos.length > 0 || videoUploads.length > 0) && (
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {form.videos.map((url) => (
+                      <div key={url} className="relative rounded-md overflow-hidden border bg-black">
+                        <video src={assetUrl(url)} className="w-full aspect-video" controls preload="metadata" />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="secondary"
+                          className="absolute top-2 end-2 h-8 w-8"
+                          onClick={() => setForm((f) => ({ ...f, videos: f.videos.filter((v) => v !== url) }))}
+                          aria-label={t("حذف الفيديو", "Remove video")}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    ))}
+                    {videoUploads.map((u) => (
+                      <div key={u.key} className="rounded-md border p-3 space-y-2 text-sm">
+                        <div className="truncate">{u.name}</div>
+                        {u.error ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-destructive text-xs">{u.error}</span>
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setVideoUploads((v) => v.filter((x) => x.key !== u.key))}>
+                              {t("إزالة", "Dismiss")}
+                            </Button>
+                          </div>
+                        ) : (
+                          <Progress value={u.progress} className="h-1.5" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <>
               <div>
                 <Label className="mb-2 block">{t("عنوان الإعلان", "Listing title")}</Label>
@@ -810,11 +1087,10 @@ export function ListingWizard({
             </>
           )}
 
-          {step === 5 && (
+          {step === 6 && (
             <div className="space-y-5">
               <div className="rounded-lg border overflow-hidden">
                 {form.images[0] && (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={assetUrl(form.images[0].url)} alt="" className="w-full aspect-[16/9] object-cover" />
                 )}
                 <div className="p-4 space-y-2">
@@ -837,13 +1113,15 @@ export function ListingWizard({
                   [t("سعر المتر", "Price per m²"), ppm ? `${ppm.toLocaleString(lng === "ar" ? "ar-EG" : "en-US")} ${t("ج.م", "EGP")}` : ""],
                   ...(!isLand
                     ? [
-                        [t("الغرف", "Bedrooms"), form.bedrooms],
-                        [t("الحمامات", "Bathrooms"), form.bathrooms],
+                        [t("الغرف", "Bedrooms"), form.bedrooms || "0"],
+                        [t("الحمامات", "Bathrooms"), form.bathrooms || "0"],
+                        [t("التشطيب", "Finishing"), FINISHING.find((f) => f.value === form.finishing)?.[lng === "ar" ? "ar" : "en"] || ""],
                       ]
                     : []),
-                  [t("التشطيب", "Finishing"), FINISHING.find((f) => f.value === form.finishing)?.[lng === "ar" ? "ar" : "en"] || ""],
                   ...(isSale ? [[t("الدفع", "Payment"), PAYMENT_TYPES.find((p) => p.value === form.paymentType)?.[lng === "ar" ? "ar" : "en"] || ""]] : []),
                   [t("الصور", "Photos"), String(form.images.length)],
+                  [t("الفيديو", "Videos"), String(form.videos.length)],
+                  [t("الخريطة", "Map"), mapState.status === "ok" ? t("مضافة", "Added") : t("بدون", "None")],
                 ].map(([k, v]) => (
                   <div key={k} className="flex justify-between border-b py-1.5">
                     <dt className="text-muted-foreground">{k}</dt>
@@ -851,6 +1129,15 @@ export function ListingWizard({
                   </div>
                 ))}
               </dl>
+              {(form.features.length > 0 || form.amenities.length > 0) && (
+                <div className="flex flex-wrap gap-2">
+                  {[...(isLand ? [] : form.features), ...form.amenities].map((v, i) => (
+                    <span key={`${v}-${i}`} className="rounded-full bg-muted px-3 py-1 text-xs">
+                      {featureLabel(v, lng)}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="rounded-lg bg-muted p-4 text-sm">
                 <div className="font-semibold mb-1">{t("بيانات التواصل على الإعلان", "Contact details on the listing")}</div>
                 <div className="text-muted-foreground">
@@ -876,7 +1163,7 @@ export function ListingWizard({
           <Back className="w-4 h-4 me-1" />
           {t("السابق", "Back")}
         </Button>
-        {step < 5 ? (
+        {step < LAST_STEP ? (
           <Button type="button" onClick={goNext} className="h-11 min-w-32">
             {t("التالي", "Next")}
             <Next className="w-4 h-4 ms-1" />

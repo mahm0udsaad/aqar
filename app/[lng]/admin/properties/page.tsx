@@ -8,6 +8,7 @@ import { Locale } from "@/lib/i18n/config"
 import { getDictionary } from '@/lib/i18n/get-dictionary'
 import { PropertiesTable } from "./components/properties-table"
 import { getAllPropertiesForAdmin, getCategories } from "@/lib/supabase/queries"
+import { requireAdminPage } from "@/lib/auth/session"
 
 type PropertyWithDetails = Database["public"]["Tables"]["properties"]["Row"] & {
   categories: { id: string; name: string } | null;
@@ -16,20 +17,22 @@ type PropertyWithDetails = Database["public"]["Tables"]["properties"]["Row"] & {
 
 interface PageProps {
   params: Promise<{ lng: Locale }>;
-  searchParams: { search?: string; category?: string; status?: string };
+  searchParams: Promise<{ search?: string; category?: string; status?: string }>;
 }
 
 export default async function AdminPropertiesPage({ params, searchParams }: PageProps) {
   const { lng } = await params;
+  await requireAdminPage(lng)
+  const filters = await searchParams;
   const dict = await getDictionary(lng) as any;
 
   // Fetch data
   let properties: PropertyWithDetails[] = [];
-  let categories: { id: string; name: string }[] = [];
+  let categories: { id: string; name: string; name_ar?: string | null; name_en?: string | null }[] = [];
 
   try {
     [properties, categories] = await Promise.all([
-      getAllPropertiesForAdmin(),
+      getAllPropertiesForAdmin(filters),
       getCategories()
     ]);
   } catch (error) {
@@ -49,7 +52,7 @@ export default async function AdminPropertiesPage({ params, searchParams }: Page
       <div className="p-6">
         {/* Header Actions */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-          <PropertySearchFilters categories={categories} dict={dict} />
+          <PropertySearchFilters categories={categories} dict={dict} lng={lng} />
           
           <Link href={`/${lng}/admin/properties/new`}>
             <Button>
@@ -64,7 +67,7 @@ export default async function AdminPropertiesPage({ params, searchParams }: Page
           properties={properties}
           lng={lng}
           dict={dict}
-          searchParams={searchParams}
+          searchParams={filters}
         />
       </div>
     </div>

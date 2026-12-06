@@ -1,4 +1,5 @@
 "use client"
+import { areaLabel } from "@/lib/utils"
 
 import { useMemo, useState, useTransition } from "react"
 import Link from "next/link"
@@ -34,6 +35,7 @@ import { PostListingButton } from "@/components/nav/post-listing-button"
 type Tab = "active" | "pending" | "rejected" | "paused" | "closed"
 
 function tabOf(l: MyListing): Tab {
+  if (l.expires_at && new Date(l.expires_at).getTime() <= Date.now()) return "paused"
   if (l.status === "sold" || l.status === "rented") return "closed"
   if (l.moderation_status === "rejected") return "rejected"
   if (l.moderation_status === "pending") return "pending"
@@ -67,7 +69,7 @@ export function MyListings({
   const [pending, start] = useTransition()
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
-  const act = (id: string, action: "pause" | "resume" | "sold" | "rented" | "delete") =>
+  const act = (id: string, action: "pause" | "resume" | "renew" | "sold" | "rented" | "delete") =>
     start(async () => {
       const res = await updateMyListingStatus(id, action, lng)
       if (res.success) {
@@ -75,6 +77,7 @@ export function MyListings({
           {
             pause: t("تم إيقاف الإعلان", "Listing paused"),
             resume: t("تم تفعيل الإعلان", "Listing resumed"),
+            renew: t("تم تجديد الإعلان لمدة 90 يوماً", "Listing renewed for 90 days"),
             sold: t("تم تعليمه كمباع", "Marked as sold"),
             rented: t("تم تعليمه كمؤجر", "Marked as rented"),
             delete: t("تم حذف الإعلان", "Listing deleted"),
@@ -167,11 +170,11 @@ export function MyListings({
         <div className="space-y-3">
           {shown.map((l) => {
             const status = tabOf(l)
+            const expired = Boolean(l.expires_at && new Date(l.expires_at).getTime() <= Date.now())
             return (
               <Card key={l.id} className={pending ? "opacity-70" : ""}>
                 <CardContent className="p-3 sm:p-4 flex gap-3 sm:gap-4">
                   <Link href={`/${lng}/properties/${l.id}`} className="shrink-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={assetUrl(l.thumbnail_url || "/placeholder.svg")}
                       alt=""
@@ -203,7 +206,8 @@ export function MyListings({
                             </Link>
                           </DropdownMenuItem>
                           {status === "active" && <DropdownMenuItem onClick={() => act(l.id, "pause")}>{t("إيقاف مؤقت", "Pause")}</DropdownMenuItem>}
-                          {(status === "paused" || status === "closed") && <DropdownMenuItem onClick={() => act(l.id, "resume")}>{t("إعادة التفعيل", "Resume")}</DropdownMenuItem>}
+                          {expired && <DropdownMenuItem onClick={() => act(l.id, "renew")}>{t("تجديد لمدة 90 يوماً", "Renew for 90 days")}</DropdownMenuItem>}
+                          {!expired && (status === "paused" || status === "closed") && <DropdownMenuItem onClick={() => act(l.id, "resume")}>{t("إعادة التفعيل", "Resume")}</DropdownMenuItem>}
                           {status !== "closed" && status !== "rejected" && (
                             <DropdownMenuItem onClick={() => act(l.id, l.property_type === "rent" ? "rented" : "sold")}>
                               {l.property_type === "rent" ? t("تم التأجير", "Mark as rented") : t("تم البيع", "Mark as sold")}
@@ -220,9 +224,11 @@ export function MyListings({
                       {fmt(l.price)} {t("ج.م", "EGP")}
                       {l.property_type === "rent" && <span className="font-normal text-muted-foreground text-sm"> {t("/ شهرياً", "/month")}</span>}
                     </div>
-                    <div className="text-xs text-muted-foreground">{[l.area, `${l.size} ${t("م²", "m²")}`].filter(Boolean).join(" · ")}</div>
+                    <div className="text-xs text-muted-foreground">{[areaLabel(l, lng), `${l.size} ${t("م²", "m²")}`].filter(Boolean).join(" · ")}</div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground pt-1">
                       <StatusBadge lng={lng} status={status} />
+                      {l.expires_at && !expired && <span>{t("ينتهي", "Expires")} {new Date(l.expires_at).toLocaleDateString(lng === "ar" ? "ar-EG" : "en-GB")}</span>}
+                      {expired && <Badge variant="destructive">{t("منتهي", "Expired")}</Badge>}
                       <span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" />{fmt(l.views)}</span>
                       <span className="flex items-center gap-1"><MessageCircle className="w-3.5 h-3.5" />{fmt(l.whatsapp_clicks)}</span>
                       <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5" />{fmt(l.call_clicks)}</span>

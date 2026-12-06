@@ -1,139 +1,118 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useSearchParams, useRouter, usePathname } from "next/navigation"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { Search, X } from "lucide-react"
 import { Dictionary } from "@/lib/i18n/types"
+import { categoryLabel } from "@/lib/listing-options"
 
 interface Category {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
 }
 
 interface PropertySearchFiltersProps {
   categories: Category[]
   dict: Dictionary
+  lng: string
 }
 
-export function PropertySearchFilters({ categories, dict }: PropertySearchFiltersProps) {
+/** Search box + category + status. Filters live in the address so the server list follows them. */
+export function PropertySearchFilters({ categories, dict, lng }: PropertySearchFiltersProps) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  
+
   const [search, setSearch] = useState(searchParams.get("search") || "")
-  const [category, setCategory] = useState(searchParams.get("category") || "all")
-  const [status, setStatus] = useState(searchParams.get("status") || "all")
+  const category = searchParams.get("category") || "all"
+  const status = searchParams.get("status") || "all"
+  const first = useRef(true)
 
-  const updateFilters = (newSearch?: string, newCategory?: string, newStatus?: string) => {
+  const push = (changes: Record<string, string | undefined>) => {
     const params = new URLSearchParams(searchParams.toString())
-    
-    if (newSearch !== undefined) {
-      if (newSearch) {
-        params.set("search", newSearch)
-      } else {
-        params.delete("search")
-      }
+    for (const [k, v] of Object.entries(changes)) {
+      if (v && v !== "all") params.set(k, v)
+      else params.delete(k)
     }
-    
-    if (newCategory !== undefined) {
-      if (newCategory && newCategory !== "all") {
-        params.set("category", newCategory)
-      } else {
-        params.delete("category")
-      }
-    }
-    
-    if (newStatus !== undefined) {
-      if (newStatus && newStatus !== "all") {
-        params.set("status", newStatus)
-      } else {
-        params.delete("status")
-      }
-    }
-
-    router.push(`${pathname}?${params.toString()}`)
+    const q = params.toString()
+    router.replace(q ? `${pathname}?${q}` : pathname)
   }
 
-  const clearFilters = () => {
-    setSearch("")
-    setCategory("all")
-    setStatus("all")
-    router.push(pathname)
-  }
+  // search after the admin stops typing
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    const timer = setTimeout(() => {
+      if ((searchParams.get("search") || "") !== search.trim()) push({ search: search.trim() || undefined })
+    }, 350)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
 
-  const hasActiveFilters = search || (category && category !== "all") || (status && status !== "all")
+  const hasActiveFilters = !!search || category !== "all" || status !== "all"
+  const s = dict.admin.properties.search
 
   return (
     <div className="flex flex-col sm:flex-row gap-4 flex-1 max-w-4xl">
-      {/* Search Input */}
       <div className="relative flex-1 max-w-md">
-        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+        <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
         <Input
-          placeholder={dict.admin.properties.search.placeholder}
+          placeholder={s.placeholder}
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value)
-            // Debounce the search
-            const timer = setTimeout(() => {
-              updateFilters(e.target.value, undefined, undefined)
-            }, 300)
-            return () => clearTimeout(timer)
-          }}
-          className="pl-10"
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && push({ search: search.trim() || undefined })}
+          className="ps-10"
         />
       </div>
 
-      {/* Category Filter */}
-      <Select
-        value={category}
-        onValueChange={(value) => {
-          setCategory(value)
-          updateFilters(undefined, value, undefined)
-        }}
-      >
+      <Select value={category} onValueChange={(value) => push({ category: value })} dir={lng === "ar" ? "rtl" : "ltr"}>
         <SelectTrigger className="w-[180px]">
-          <SelectValue placeholder={dict.admin.properties.search.allCategories} />
+          <SelectValue placeholder={s.allCategories} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">{dict.admin.properties.search.allCategories}</SelectItem>
+          <SelectItem value="all">{s.allCategories}</SelectItem>
           {categories.map((cat) => (
             <SelectItem key={cat.id} value={cat.id}>
-              {cat.name}
+              {categoryLabel(cat as any, lng)}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
 
-      {/* Status Filter */}
-      <Select
-        value={status}
-        onValueChange={(value) => {
-          setStatus(value)
-          updateFilters(undefined, undefined, value)
-        }}
-      >
+      <Select value={status} onValueChange={(value) => push({ status: value })} dir={lng === "ar" ? "rtl" : "ltr"}>
         <SelectTrigger className="w-[180px]">
-          <SelectValue placeholder={dict.admin.properties.search.allStatuses} />
+          <SelectValue placeholder={s.allStatuses} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">{dict.admin.properties.search.allStatuses}</SelectItem>
-          <SelectItem value="active">{dict.admin.properties.search.active}</SelectItem>
-          <SelectItem value="draft">{dict.admin.properties.search.draft}</SelectItem>
-          <SelectItem value="sold">{dict.admin.properties.search.sold}</SelectItem>
-          <SelectItem value="rented">{dict.admin.properties.search.rented}</SelectItem>
-          <SelectItem value="inactive">{dict.admin.properties.search.inactive}</SelectItem>
+          <SelectItem value="all">{s.allStatuses}</SelectItem>
+          <SelectItem value="active">{s.active}</SelectItem>
+          <SelectItem value="draft">{s.draft}</SelectItem>
+          <SelectItem value="sold">{s.sold}</SelectItem>
+          <SelectItem value="rented">{s.rented}</SelectItem>
+          <SelectItem value="inactive">{s.inactive}</SelectItem>
         </SelectContent>
       </Select>
 
-      {/* Clear Filters */}
       {hasActiveFilters && (
-        <Button variant="outline" onClick={clearFilters} size="icon">
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label={lng === "ar" ? "مسح الفلاتر" : "Clear filters"}
+          onClick={() => {
+            setSearch("")
+            router.replace(pathname)
+          }}
+        >
           <X className="h-4 w-4" />
         </Button>
       )}
     </div>
   )
-} 
+}

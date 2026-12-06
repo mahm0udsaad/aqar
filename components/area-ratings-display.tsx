@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Star, MapPin, Users, MessageSquare, Plus } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -96,7 +96,7 @@ export function AreaRatingsDisplay({
   // language comes from the page (reading <html lang> differed between server and browser)
   const isAr = (lng ?? 'ar').startsWith('ar')
 
-  const loadRatingsSummary = async () => {
+  const loadRatingsSummary = useCallback(async () => {
     setIsLoading(true)
     try {
       const summary = await getAreaRatingsSummary(areaId)
@@ -106,13 +106,13 @@ export function AreaRatingsDisplay({
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [areaId])
 
   useEffect(() => {
     if (areaId) {
       loadRatingsSummary()
     }
-  }, [areaId])
+  }, [areaId, loadRatingsSummary])
 
   const handleRatingSubmitted = () => {
     loadRatingsSummary()
@@ -279,4 +279,4 @@ export function AreaRatingsDisplay({
       />
     </>
   )
-} 
+}

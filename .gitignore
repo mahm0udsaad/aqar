@@ -30,3 +30,7 @@ next-env.d.ts
 
 # generated local test data (python3 db/seed/generate_dev_seed.py)
 db/seed/dev_seed.sql
+
+# Playwright output
+/playwright-report/
+/test-results/

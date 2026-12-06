@@ -167,7 +167,6 @@ function PanelInbox({ lng, onPick, onClose }: { lng: string; onPick: (id: string
           <div className="divide-y">
             {items.map((c) => (
               <button key={c.id} type="button" onClick={() => onPick(c.id)} className="w-full flex gap-3 p-3 text-start hover:bg-muted/50">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={assetUrl(c.property_thumb || "/placeholder.svg")} alt="" className="w-12 h-12 rounded object-cover bg-muted shrink-0" />
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between gap-2">

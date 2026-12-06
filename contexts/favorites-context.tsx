@@ -2,6 +2,8 @@
 
 import type React from "react"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { usePathname, useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { useAuth } from "@/lib/auth/auth-context"
 import { getMyFavoriteIds, mergeFavorites, toggleFavorite } from "@/lib/actions/favorites"
 
@@ -20,6 +22,9 @@ const FavoritesContext = createContext<FavoritesContextType | undefined>(undefin
 export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const { profile, loading, openSignIn } = useAuth()
   const [ids, setIds] = useState<Set<string>>(new Set())
+  const pathname = usePathname()
+  const router = useRouter()
+  const lng = pathname?.split("/")[1] === "en" ? "en" : "ar"
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
@@ -61,21 +66,30 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       const wasFav = ids.has(id)
       setIds((prev) => {
         const next = new Set(prev)
-        wasFav ? next.delete(id) : next.add(id)
+        if (wasFav) next.delete(id)
+        else next.add(id)
         return next
       })
       const res = await toggleFavorite(id)
       if (!res) {
         setIds((prev) => {
           const next = new Set(prev)
-          wasFav ? next.add(id) : next.delete(id)
+          if (wasFav) next.add(id)
+          else next.delete(id)
           return next
         })
         return
       }
       window.dispatchEvent(new CustomEvent("lovedPropertiesChanged", { detail: { propertyId: id, isLoved: res.favorite } }))
+      if (res.favorite) {
+        toast.success(lng === "ar" ? "اتحفظ في العقارات المفضلة" : "Saved to your favorite properties", {
+          action: { label: lng === "ar" ? "عرض المفضلة" : "View", onClick: () => router.push(`/${lng}/account/favorites`) },
+        })
+      } else {
+        toast(lng === "ar" ? "اتشال من العقارات المفضلة" : "Removed from your favorite properties")
+      }
     },
-    [profile, ids, openSignIn],
+    [profile, ids, openSignIn, lng, router],
   )
 
   return (

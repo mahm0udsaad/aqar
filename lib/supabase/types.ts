@@ -7,6 +7,8 @@ export interface Database {
         Row: {
           id: string
           name: string
+          name_ar: string | null
+          name_en: string | null
           slug: string
           description: string | null
           order_index: number | null
@@ -18,6 +20,8 @@ export interface Database {
         Insert: {
           id?: string
           name: string
+          name_ar?: string | null
+          name_en?: string | null
           slug: string
           description?: string | null
           order_index?: number | null
@@ -29,6 +33,8 @@ export interface Database {
         Update: {
           id?: string
           name?: string
+          name_ar?: string | null
+          name_en?: string | null
           slug?: string
           description?: string | null
           order_index?: number | null
@@ -209,6 +215,9 @@ export interface Database {
           location_en: string | null
           location_ar: string | null
           area: string
+          area_ar: string | null
+          area_en: string | null
+          pin_rank: number | null
           area_id: string | null
           bedrooms: number
           bathrooms: number
@@ -256,6 +265,9 @@ export interface Database {
           location_en?: string | null
           location_ar?: string | null
           area: string
+          area_ar?: string | null
+          area_en?: string | null
+          pin_rank?: number | null
           area_id?: string | null
           bedrooms?: number
           bathrooms?: number
@@ -303,6 +315,9 @@ export interface Database {
           location_en?: string | null
           location_ar?: string | null
           area?: string
+          area_ar?: string | null
+          area_en?: string | null
+          pin_rank?: number | null
           area_id?: string | null
           bedrooms?: number
           bathrooms?: number

@@ -20,8 +20,8 @@ import { getCategoryBySlug, getProperties, getCategories } from "@/lib/supabase/
 import { ArrowRight } from "lucide-react"
 import Link from "next/link"
 
-export async function generateMetadata({ params }: { params: { lng: Locale; slug: string } }) {
-  const { lng, slug } = params;
+export async function generateMetadata({ params }: { params: Promise<{ lng: Locale; slug: string }> }) {
+  const { lng, slug } = await params;
   const dict = await getDictionary(lng);
   const category = await getCategoryBySlug(slug);
 
@@ -72,14 +72,15 @@ export async function generateMetadata({ params }: { params: { lng: Locale; slug
 }
 
 interface CategoryPageProps {
-  params: { lng: Locale; slug: string }
+  params: Promise<{ lng: Locale; slug: string }>
 }
 
 const categoryImages = {
   default: "/public/placeholder.png",
 }
 
-export default async function CategoryPage({ params: { lng, slug } }: CategoryPageProps) {
+export default async function CategoryPage({ params }: CategoryPageProps) {
+  const { lng, slug } = await params
   const dict = await getDictionary(lng)
   const category = await getCategoryBySlug(slug)
 
@@ -89,7 +90,7 @@ export default async function CategoryPage({ params: { lng, slug } }: CategoryPa
 
   const properties = await getProperties({ category: category.id })
   const allCategories = await getCategories()
-  const relatedCategories = allCategories.filter((cat) => cat.slug !== slug).slice(0, 3)
+  const relatedCategories = allCategories.filter((cat: any) => cat.slug !== slug).slice(0, 3)
 
   const imagePath = category.image_url || categoryImages.default
 
@@ -188,7 +189,7 @@ export default async function CategoryPage({ params: { lng, slug } }: CategoryPa
           <section>
             <h2 className="text-2xl font-bold mb-6">{dict.categories.relatedCategories}</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {relatedCategories.map((relatedCategory) => {
+              {relatedCategories.map((relatedCategory: any) => {
                 const relatedImagePath = relatedCategory.image_url || categoryImages.default
 
                 return (

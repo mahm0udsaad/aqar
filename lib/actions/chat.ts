@@ -63,7 +63,8 @@ export async function startConversation(propertyId: string, body: string, lng = 
   if (!text) return { success: false, message: tr(lng, "اكتب رسالتك", "Write your message") }
 
   const p = await query<{ owner_id: string | null }>(
-    `SELECT owner_id FROM properties WHERE id = $1 AND status = 'active' AND moderation_status = 'approved'`,
+    `SELECT owner_id FROM properties WHERE id = $1 AND status = 'active' AND moderation_status = 'approved'
+       AND COALESCE(expires_at, 'infinity'::timestamptz) > now()`,
     [propertyId],
   )
   if (!p.rows[0]) return { success: false, message: tr(lng, "الإعلان غير متاح", "This listing isn't available") }
@@ -82,6 +83,11 @@ export async function startConversation(propertyId: string, body: string, lng = 
   const { id, created } = conv.rows[0]
   await query(`INSERT INTO messages (conversation_id, sender_id, body) VALUES ($1, $2, $3)`, [id, user.id, text])
   await query(`UPDATE conversations SET last_message_at = now(), buyer_last_read_at = now() WHERE id = $1`, [id])
+  await query(
+    `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en, link)
+     VALUES ($1, 'message', 'رسالة جديدة عن إعلانك', 'New message about your listing', $2, $2, $3)`,
+    [ownerId, text.slice(0, 240), `/account/messages/${id}`],
+  ).catch(() => {})
   if (created) await query(`INSERT INTO listing_events (property_id, kind) VALUES ($1, 'message')`, [propertyId]).catch(() => {})
   return { success: true, id }
 }
@@ -101,6 +107,8 @@ export async function sendMessage(conversationId: string, body: string, lng = "a
   if (user.is_suspended) return { success: false, message: tr(lng, "حسابك موقوف", "Your account is suspended") }
   const conv = await participant(conversationId, user.id)
   if (!conv) return { success: false, message: tr(lng, "المحادثة غير موجودة", "Conversation not found") }
+  const blocked = await query(`SELECT 1 FROM conversation_blocks WHERE conversation_id = $1 LIMIT 1`, [conversationId])
+  if (blocked.rows[0]) return { success: false, message: tr(lng, "تم إيقاف هذه المحادثة", "This conversation is blocked") }
   const text = cleanBody(body)
   if (!text) return { success: false, message: tr(lng, "اكتب رسالتك", "Write your message") }
   if (await tooManyMessages(user.id)) return { success: false, message: tr(lng, "أرسلت رسائل كثيرة، انتظر دقيقة", "Too many messages, wait a minute") }
@@ -111,6 +119,12 @@ export async function sendMessage(conversationId: string, body: string, lng = "a
   )
   const readCol = conv.buyer_id === user.id ? "buyer_last_read_at" : "owner_last_read_at"
   await query(`UPDATE conversations SET last_message_at = now(), ${readCol} = now() WHERE id = $1`, [conversationId])
+  const recipientId = conv.buyer_id === user.id ? conv.owner_id : conv.buyer_id
+  await query(
+    `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en, link)
+     VALUES ($1, 'message', 'رسالة جديدة', 'New message', $2, $2, $3)`,
+    [recipientId, text.slice(0, 240), `/account/messages/${conversationId}`],
+  ).catch(() => {})
   return { success: true, message: m.rows[0] }
 }
 
@@ -197,4 +211,32 @@ export async function findMyConversationForListing(propertyId: string): Promise<
   if (!user || !UUID.test(propertyId)) return null
   const r = await query<{ id: string }>(`SELECT id FROM conversations WHERE property_id = $1 AND buyer_id = $2`, [propertyId, user.id])
   return r.rows[0]?.id ?? null
+}
+
+export async function blockConversation(conversationId: string, blocked: boolean, lng = "ar") {
+  const user = await getCurrentUser()
+  if (!user) return { success: false, message: tr(lng, "سجّل الدخول", "Please sign in") }
+  if (!(await participant(conversationId, user.id))) return { success: false, message: tr(lng, "المحادثة غير موجودة", "Conversation not found") }
+  if (blocked) {
+    await query(`INSERT INTO conversation_blocks (conversation_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [conversationId, user.id])
+  } else {
+    await query(`DELETE FROM conversation_blocks WHERE conversation_id = $1 AND user_id = $2`, [conversationId, user.id])
+  }
+  return { success: true }
+}
+
+export async function reportConversation(conversationId: string, reason: "spam" | "scam" | "harassment" | "other", lng = "ar") {
+  const user = await getCurrentUser()
+  if (!user) return { success: false, message: tr(lng, "سجّل الدخول", "Please sign in") }
+  if (!(await participant(conversationId, user.id)) || !["spam", "scam", "harassment", "other"].includes(reason)) {
+    return { success: false, message: tr(lng, "طلب غير صالح", "Invalid request") }
+  }
+  const last = await query<{ id: number }>(`SELECT id FROM messages WHERE conversation_id = $1 AND sender_id <> $2 ORDER BY id DESC LIMIT 1`, [conversationId, user.id])
+  await query(
+    `INSERT INTO message_reports (conversation_id, message_id, reporter_id, reason)
+     VALUES ($1, $2, $3, $4) ON CONFLICT (conversation_id, reporter_id) WHERE status = 'open' DO NOTHING`,
+    [conversationId, last.rows[0]?.id ?? null, user.id, reason],
+  )
+  await query(`INSERT INTO conversation_blocks (conversation_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [conversationId, user.id])
+  return { success: true }
 }

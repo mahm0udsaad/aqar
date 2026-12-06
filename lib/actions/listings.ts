@@ -9,13 +9,20 @@ import { pool, query } from "@/lib/db/pool"
 import { storage, publicUploadsPrefix, pathFromPublicUrl } from "@/lib/db/storage"
 import { getCurrentUser } from "@/lib/auth/session"
 import { countActiveListings, getListingLimit, needsOnboarding, type UserProfile } from "@/lib/auth/profiles"
-import { MAX_PHOTOS, MIN_PHOTOS, tr } from "@/lib/listing-options"
+import { MAX_LISTING_VIDEOS, MAX_PHOTOS, MIN_PHOTOS, isLandCategory, mapEmbedFromInput, tr } from "@/lib/listing-options"
+import { requestIdentity, takeRateLimit } from "@/lib/security/rate-limit"
 
 type Failure = { success: false; message: string; code?: string }
 type Result<T = {}> = ({ success: true } & T) | Failure
 
 const UUID = /^[0-9a-f-]{36}$/i
 const BUCKET = "property-images"
+const VIDEO_BUCKET = "property-videos"
+
+/** Where a user's own listing videos are stored (the upload route uses the same prefix). */
+function userVideoPrefix(userId: string) {
+  return `videos/listings/${userId}`
+}
 
 /** Signed-in, set-up, not suspended. Returns the user or an error result. */
 async function requirePoster(lng: string): Promise<UserProfile | { error: Failure }> {
@@ -94,7 +101,7 @@ const ListingSchema = z
     totalFloors: z.coerce.number().int().min(0).max(200).optional().nullable(),
     bedrooms: z.coerce.number().int().min(0).max(50),
     bathrooms: z.coerce.number().int().min(0).max(50),
-    finishing: z.enum(["none", "semi", "full", "super_lux", "ultra_lux", "furnished"]),
+    finishing: z.enum(["none", "semi", "full", "super_lux", "ultra_lux", "furnished"]).optional().nullable(),
     paymentType: z.enum(["cash", "installments", "both"]).optional().nullable(),
     downPayment: num(0, 10_000_000_000).optional().nullable(),
     installmentYears: z.coerce.number().int().min(1).max(30).optional().nullable(),
@@ -104,6 +111,10 @@ const ListingSchema = z
       .array(z.object({ url: z.string().max(500), thumbnailUrl: z.string().max(500) }))
       .min(MIN_PHOTOS)
       .max(MAX_PHOTOS),
+    features: z.array(z.string().trim().min(1).max(60)).max(40).optional().default([]),
+    amenities: z.array(z.string().trim().min(1).max(60)).max(40).optional().default([]),
+    mapInput: z.string().trim().max(3000).optional().default(""),
+    videos: z.array(z.string().max(500)).max(MAX_LISTING_VIDEOS).optional().default([]),
   })
   .superRefine((v, ctx) => {
     if (v.propertyType === "sale") {
@@ -146,8 +157,26 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
   const place = loc.rows[0]
   if (!place || (v.cityId && !place.city_id)) return { success: false, message: tr(lng, "اختر المحافظة والمنطقة", "Choose the governorate and area") }
 
-  const cat = await query(`SELECT id FROM categories WHERE id = $1`, [v.categoryId])
+  const cat = await query<{ id: string; slug: string; name: string; name_ar: string | null; name_en: string | null }>(
+    `SELECT id, slug, name, name_ar, name_en FROM categories WHERE id = $1`,
+    [v.categoryId],
+  )
   if (!cat.rows[0]) return { success: false, message: tr(lng, "اختر نوع العقار", "Choose the property type") }
+  const isLand = isLandCategory(cat.rows[0])
+  if (!isLand && !v.finishing) return { success: false, message: tr(lng, "اختر التشطيب", "Choose the finishing") }
+
+  // Optional map: only Google Maps embeds or coordinates are accepted
+  const map = v.mapInput ? mapEmbedFromInput(await expandMapLink(v.mapInput)) : null
+  if (v.mapInput && !map) {
+    return { success: false, message: tr(lng, "رابط الخريطة غير صحيح. انسخ الرابط من خرائط جوجل أو استخدم موقعك الحالي.", "The map link isn't valid. Copy it from Google Maps or use your current location.") }
+  }
+
+  // Videos must be ones this user uploaded
+  const ownVideos = `${publicUploadsPrefix()}/${VIDEO_BUCKET}/${userVideoPrefix(who.id)}/`
+  if (!v.videos.every((u) => u.startsWith(ownVideos) && !u.includes(".."))) {
+    return { success: false, message: tr(lng, "فيديو غير صالح، أعد رفعه", "Invalid video, please upload it again") }
+  }
+  const clean = (list: string[]) => [...new Set(list.map((x) => x.trim()).filter(Boolean))]
 
   const areaName = v.areaText || (lng === "ar" ? place.city_ar : place.city_en) || ""
   const areaLabel = [areaName, lng === "ar" ? place.gov_ar : place.gov_en].filter(Boolean).join("، ")
@@ -167,15 +196,18 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
     location_ar: lng === "ar" ? `${v.address}، ${areaLabel}` : null,
     location_en: lng === "en" ? `${v.address}, ${areaLabel}` : null,
     area: areaName || (lng === "ar" ? place.gov_ar : place.gov_en),
-    bedrooms: v.bedrooms,
-    bathrooms: v.bathrooms,
+    // Typed area text stays as written; a chosen city/governorate is stored in both languages
+    area_ar: v.areaText || place.city_ar || place.gov_ar,
+    area_en: v.areaText || place.city_en || place.gov_en,
+    bedrooms: isLand ? 0 : v.bedrooms,
+    bathrooms: isLand ? 0 : v.bathrooms,
     size: v.size,
-    floor: v.floor ?? null,
-    total_floors: v.totalFloors ?? null,
+    floor: isLand ? null : v.floor ?? null,
+    total_floors: isLand ? null : v.totalFloors ?? null,
     category_id: v.categoryId,
     property_type: v.propertyType,
     owner_type: who.account_type,
-    finishing: v.finishing,
+    finishing: isLand ? null : v.finishing,
     payment_type: isSale ? v.paymentType : null,
     down_payment: isSale && v.paymentType !== "cash" ? v.downPayment ?? null : null,
     installment_years: isSale && v.paymentType !== "cash" ? v.installmentYears ?? null : null,
@@ -185,11 +217,17 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
     contact_whatsapp: who.whatsapp || who.phone,
     contact_email: who.email,
     thumbnail_url: v.images[0].thumbnailUrl,
+    features: isLand ? [] : clean(v.features),
+    amenities: clean(v.amenities),
+    location_iframe_url: map?.url ?? null,
+    location_lat: map?.lat ?? null,
+    location_lng: map?.lng ?? null,
   }
 
   const client = await pool.connect()
   let propertyId = v.id
   let removedImages: { url: string; thumbnail_url: string | null }[] = []
+  let removedVideos: string[] = []
   try {
     await client.query("BEGIN")
 
@@ -211,9 +249,20 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
       const keep = new Set(v.images.map((i) => i.url))
       removedImages = old.rows.filter((r: any) => !keep.has(r.url))
       await client.query(`DELETE FROM property_images WHERE property_id = $1`, [propertyId])
+      const oldVideos = await client.query(`SELECT url FROM property_videos WHERE property_id = $1`, [propertyId])
+      const keepVideos = new Set(v.videos)
+      removedVideos = oldVideos.rows.map((r: any) => r.url as string).filter((u) => !keepVideos.has(u))
+      await client.query(`DELETE FROM property_videos WHERE property_id = $1`, [propertyId])
     } else {
+      // Serialize submissions for one account so concurrent requests cannot bypass the plan limit.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [who.id])
       const limit = await getListingLimit(who)
-      const used = await countActiveListings(who.id)
+      const usedResult = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM properties
+          WHERE owner_id = $1 AND status IN ('active', 'inactive') AND moderation_status <> 'rejected'`,
+        [who.id],
+      )
+      const used = usedResult.rows[0]?.n ?? 0
       if (used >= limit) {
         await client.query("ROLLBACK")
         return {
@@ -226,8 +275,8 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
       const placeholders = cols.map((c, i) => `$${i + 2}${c === "property_type" ? "::property_type" : c === "owner_type" ? "::owner_type" : ""}`)
       const res = await client.query(
         `INSERT INTO properties (id, ${cols.map((c) => `"${c}"`).join(", ")},
-            owner_id, status, moderation_status, submitted_at, is_new, is_featured, is_verified, features, amenities, created_at, updated_at)
-         VALUES ($1, ${placeholders.join(", ")}, $${cols.length + 2}, 'active', 'pending', now(), false, false, false, '{}', '{}', now(), now())
+            owner_id, status, moderation_status, submitted_at, is_new, is_featured, is_verified, created_at, updated_at)
+         VALUES ($1, ${placeholders.join(", ")}, $${cols.length + 2}, 'active', 'pending', now(), false, false, false, now(), now())
          RETURNING id`,
         [randomUUID(), ...cols.map((c) => (fields as any)[c]), who.id],
       )
@@ -241,6 +290,9 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
         [propertyId, img.url, img.thumbnailUrl, v.title, i, i === 0],
       )
     }
+    for (const [i, url] of v.videos.entries()) {
+      await client.query(`INSERT INTO property_videos (property_id, url, order_index) VALUES ($1, $2, $3)`, [propertyId, url, i])
+    }
     await client.query("COMMIT")
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {})
@@ -251,8 +303,49 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
   }
 
   await removeFiles(removedImages)
+  await removeVideoFiles(removedVideos)
   revalidatePath("/", "layout")
   return { success: true, id: propertyId! }
+}
+
+async function removeVideoFiles(urls: string[]) {
+  const own = urls.map((u) => pathFromPublicUrl(VIDEO_BUCKET, u)).filter((p): p is string => !!p && p.startsWith("videos/listings/"))
+  if (own.length) await storage.from(VIDEO_BUCKET).remove(own)
+}
+
+/** Short share links (maps.app.goo.gl) hide the coordinates: follow them, only to Google, to find the full address. */
+async function expandMapLink(input: string): Promise<string> {
+  let current = input.trim()
+  for (let hop = 0; hop < 4; hop++) {
+    let u: URL
+    try {
+      u = new URL(current)
+    } catch {
+      return current
+    }
+    const host = u.hostname.toLowerCase()
+    const isShort = host === "maps.app.goo.gl" || (host === "goo.gl" && u.pathname.startsWith("/maps"))
+    if (u.protocol !== "https:" || !isShort) return current
+    try {
+      const res = await fetch(u.toString(), { method: "GET", redirect: "manual", signal: AbortSignal.timeout(5000) })
+      const next = res.headers.get("location")
+      if (!next) return current
+      const nextUrl = new URL(next, u)
+      if (!/(^|\.)google\.[a-z.]+$|^maps\.app\.goo\.gl$|^goo\.gl$/.test(nextUrl.hostname)) return current
+      current = nextUrl.toString()
+    } catch {
+      return current
+    }
+  }
+  return current
+}
+
+/** Lets the wizard show a map preview for a pasted link (including short share links). */
+export async function previewMapLink(input: string): Promise<{ url: string } | null> {
+  const user = await getCurrentUser()
+  if (!user || typeof input !== "string" || input.length > 3000) return null
+  const map = mapEmbedFromInput(await expandMapLink(input))
+  return map ? { url: map.url } : null
 }
 
 async function removeFiles(rows: { url: string; thumbnail_url: string | null }[]) {
@@ -272,6 +365,8 @@ export interface MyListing {
   moderation_status: "pending" | "approved" | "rejected"
   rejection_reason: string | null
   area: string | null
+  area_ar: string | null
+  area_en: string | null
   size: number
   views: number
   whatsapp_clicks: number
@@ -279,6 +374,7 @@ export interface MyListing {
   thumbnail_url: string | null
   created_at: string
   submitted_at: string | null
+  expires_at: string | null
   favorites_count: number
   conversations_count: number
 }
@@ -288,8 +384,8 @@ export async function getMyListings(): Promise<{ listings: MyListing[]; limit: n
   if (!user) return null
   const res = await query<MyListing>(
     `SELECT id, COALESCE(title_ar, title_en, title) AS title, price, property_type, status, moderation_status,
-            rejection_reason, area, size, COALESCE(views, 0) AS views, whatsapp_clicks, call_clicks,
-            thumbnail_url, created_at, submitted_at,
+            rejection_reason, area, area_ar, area_en, size, COALESCE(views, 0) AS views, whatsapp_clicks, call_clicks,
+            thumbnail_url, created_at, submitted_at, expires_at,
             (SELECT count(*)::int FROM loved_properties f WHERE f.property_id = properties.id) AS favorites_count,
             (SELECT count(*)::int FROM conversations c WHERE c.property_id = properties.id) AS conversations_count
        FROM properties WHERE owner_id = $1 ORDER BY created_at DESC`,
@@ -310,13 +406,20 @@ export async function getMyListingForEdit(id: string) {
   )
   const p = res.rows[0]
   if (!p) return null
-  const imgs = await query(`SELECT url, thumbnail_url FROM property_images WHERE property_id = $1 ORDER BY order_index`, [id])
-  return { property: p, images: imgs.rows.map((r: any) => ({ url: r.url, thumbnailUrl: r.thumbnail_url || r.url })) }
+  const [imgs, vids] = await Promise.all([
+    query(`SELECT url, thumbnail_url FROM property_images WHERE property_id = $1 ORDER BY order_index`, [id]),
+    query(`SELECT url FROM property_videos WHERE property_id = $1 ORDER BY order_index`, [id]),
+  ])
+  return {
+    property: p,
+    images: imgs.rows.map((r: any) => ({ url: r.url, thumbnailUrl: r.thumbnail_url || r.url })),
+    videos: vids.rows.map((r: any) => r.url as string),
+  }
 }
 
 export async function updateMyListingStatus(
   id: string,
-  action: "pause" | "resume" | "sold" | "rented" | "delete",
+  action: "pause" | "resume" | "renew" | "sold" | "rented" | "delete",
   lng: string = "ar",
 ): Promise<Result> {
   const user = await getCurrentUser()
@@ -327,17 +430,39 @@ export async function updateMyListingStatus(
 
   if (action === "delete") {
     const imgs = await query(`SELECT url, thumbnail_url FROM property_images WHERE property_id = $1`, [id])
+    const vids = await query(`SELECT url FROM property_videos WHERE property_id = $1`, [id])
     await query(`DELETE FROM properties WHERE id = $1 AND owner_id = $2`, [id, user.id])
     await removeFiles(imgs.rows as any)
-  } else if (action === "resume") {
-    // counts against the limit again
-    const limit = await getListingLimit(user)
-    const used = await countActiveListings(user.id)
-    const counted = own.rows[0].status === "active" || own.rows[0].status === "inactive"
-    if (!counted && used >= limit) {
-      return { success: false, message: tr(lng, `وصلت للحد الأقصى (${limit} إعلانات)`, `You reached your limit of ${limit} listings`) }
+    await removeVideoFiles(vids.rows.map((r: any) => r.url))
+  } else if (action === "resume" || action === "renew") {
+    const client = await pool.connect()
+    try {
+      await client.query("BEGIN")
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [user.id])
+      const limit = await getListingLimit(user)
+      const usedResult = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM properties WHERE owner_id = $1 AND status IN ('active', 'inactive') AND moderation_status <> 'rejected'`,
+        [user.id],
+      )
+      const counted = own.rows[0].status === "active" || own.rows[0].status === "inactive"
+      if (!counted && (usedResult.rows[0]?.n ?? 0) >= limit) {
+        await client.query("ROLLBACK")
+        return { success: false, message: tr(lng, `وصلت للحد الأقصى (${limit} إعلانات)`, `You reached your limit of ${limit} listings`) }
+      }
+      await client.query(
+        `UPDATE properties SET status = 'active', sold_at = NULL,
+                expires_at = CASE WHEN $3::boolean THEN now() + interval '90 days' ELSE expires_at END,
+                renewed_at = CASE WHEN $3::boolean THEN now() ELSE renewed_at END,
+                updated_at = now() WHERE id = $1 AND owner_id = $2`,
+        [id, user.id, action === "renew"],
+      )
+      await client.query("COMMIT")
+    } catch {
+      await client.query("ROLLBACK").catch(() => {})
+      return { success: false, message: tr(lng, "تعذّر إعادة تفعيل الإعلان", "Could not resume the listing") }
+    } finally {
+      client.release()
     }
-    await query(`UPDATE properties SET status = 'active', sold_at = NULL, updated_at = now() WHERE id = $1`, [id])
   } else {
     const status = action === "pause" ? "inactive" : action
     await query(
@@ -355,13 +480,19 @@ export async function trackListingEvent(id: string, kind: "view" | "whatsapp" | 
   if (!UUID.test(id) || !["view", "whatsapp", "call", "phone_reveal", "share"].includes(kind)) return
   const column = kind === "view" ? "views" : kind === "whatsapp" ? "whatsapp_clicks" : kind === "call" || kind === "phone_reveal" ? "call_clicks" : null
   try {
-    const res = await query(
-      column
-        ? `UPDATE properties SET "${column}" = COALESCE("${column}", 0) + 1 WHERE id = $1 AND status = 'active' AND moderation_status = 'approved' RETURNING id`
-        : `SELECT id FROM properties WHERE id = $1 AND status = 'active' AND moderation_status = 'approved'`,
-      [id],
+    const identity = await requestIdentity()
+    if (!(await takeRateLimit("listing-event", identity, 60, 60))) return
+    const event = await query(
+      `INSERT INTO listing_events (property_id, kind, visitor_hash)
+       SELECT id, $2, $3 FROM properties
+        WHERE id = $1 AND status = 'active' AND moderation_status = 'approved'
+          AND COALESCE(expires_at, 'infinity'::timestamptz) > now()
+       ON CONFLICT DO NOTHING RETURNING id`,
+      [id, kind, identity],
     )
-    if (res.rows[0]) await query(`INSERT INTO listing_events (property_id, kind) VALUES ($1, $2)`, [id, kind])
+    if (event.rows[0] && column) {
+      await query(`UPDATE properties SET "${column}" = COALESCE("${column}", 0) + 1 WHERE id = $1`, [id])
+    }
   } catch {
     // tracking must never break the page
   }
@@ -378,6 +509,10 @@ export async function reportListing(input: z.input<typeof ReportSchema>, lng: st
   if (!parsed.success) return { success: false, message: tr(lng, "اختر سبب البلاغ", "Choose a reason") }
   const { propertyId, reason, details } = parsed.data
   const user = await getCurrentUser()
+  const identity = await requestIdentity()
+  if (!(await takeRateLimit("listing-report", user?.id || identity, 5, 60 * 60))) {
+    return { success: false, message: tr(lng, "تم إرسال عدة بلاغات. حاول لاحقاً.", "Too many reports. Please try again later.") }
+  }
   const h = await headers()
   const ip = (h.get("x-forwarded-for") || "").split(",")[0].trim() || h.get("x-real-ip") || null
 
@@ -410,6 +545,7 @@ export async function getListingsByIds(ids: string[]) {
     .in("id", clean)
     .eq("status", "active")
     .eq("moderation_status", "approved")
+    .orFilters([{ col: "expires_at", op: "is", val: null }, { col: "expires_at", op: "gt", val: new Date().toISOString() }])
   return (data || []).map((p: any) => {
     p.property_images?.sort((a: any, b: any) => (a.order_index || 0) - (b.order_index || 0))
     return p

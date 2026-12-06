@@ -1,6 +1,7 @@
-import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
-import { toast } from 'sonner'
+"use client"
+
+import { useSyncExternalStore } from "react"
+import { toast } from "sonner"
 
 export interface PropertyForComparison {
   id: string
@@ -25,55 +26,72 @@ interface ComparisonState {
   canAddMore: () => boolean
 }
 
+const STORAGE_KEY = "property-comparison-storage"
 const MAX_COMPARISONS = 4
+const listeners = new Set<() => void>()
+let properties: PropertyForComparison[] = []
+let hydrated = false
 
-export const useComparisonStore = create<ComparisonState>()(
-  persist(
-    (set, get) => ({
-      properties: [],
-      
-      addProperty: (property) => {
-        const { properties } = get()
-        
-        // Check if already in comparison
-        if (properties.some(p => p.id === property.id)) {
-          toast.error("Property already in comparison")
-          return
-        }
-        
-        // Check max limit
-        if (properties.length >= MAX_COMPARISONS) {
-          toast.error(`Maximum ${MAX_COMPARISONS} properties can be compared`)
-          return
-        }
-        
-        set({ properties: [...properties, property] })
-        toast.success("Property added to comparison")
-      },
-      
-      removeProperty: (propertyId) => {
-        const { properties } = get()
-        set({ 
-          properties: properties.filter(p => p.id !== propertyId) 
-        })
-        toast.success("Property removed from comparison")
-      },
-      
-      clearProperties: () => {
-        set({ properties: [] })
-        toast.success("Comparison list cleared")
-      },
-      
-      isInComparison: (propertyId) => {
-        return get().properties.some(p => p.id === propertyId)
-      },
-      
-      count: () => get().properties.length,
-      
-      canAddMore: () => get().properties.length < MAX_COMPARISONS
-    }),
-    {
-      name: 'property-comparison-storage',
-    }
-  )
-) 
+function persist() {
+  if (typeof window !== "undefined") window.localStorage.setItem(STORAGE_KEY, JSON.stringify(properties))
+}
+
+function hydrate() {
+  if (hydrated || typeof window === "undefined") return
+  hydrated = true
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]")
+    if (Array.isArray(saved)) properties = saved.slice(0, MAX_COMPARISONS)
+  } catch {
+    properties = []
+  }
+}
+
+function emit() {
+  persist()
+  listeners.forEach((listener) => listener())
+}
+
+function state(): ComparisonState {
+  hydrate()
+  return {
+    properties,
+    addProperty(property) {
+      if (properties.some((item) => item.id === property.id)) return toast.error("Property already in comparison")
+      if (properties.length >= MAX_COMPARISONS) return toast.error(`Maximum ${MAX_COMPARISONS} properties can be compared`)
+      properties = [...properties, property]
+      emit()
+      toast.success("Property added to comparison")
+    },
+    removeProperty(propertyId) {
+      properties = properties.filter((item) => item.id !== propertyId)
+      emit()
+      toast.success("Property removed from comparison")
+    },
+    clearProperties() {
+      properties = []
+      emit()
+      toast.success("Comparison list cleared")
+    },
+    isInComparison: (propertyId) => properties.some((item) => item.id === propertyId),
+    count: () => properties.length,
+    canAddMore: () => properties.length < MAX_COMPARISONS,
+  }
+}
+
+let snapshot = state()
+function getSnapshot() {
+  const next = state()
+  if (next.properties !== snapshot.properties) snapshot = next
+  return snapshot
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function useComparisonStore<T = ComparisonState>(selector: (value: ComparisonState) => T = (value) => value as T) {
+  const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return selector(current)
+}

@@ -1,5 +1,5 @@
 "use client"
-import { assetUrl } from "@/lib/utils"
+import { assetUrl, areaLabel } from "@/lib/utils"
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,8 @@ import { useRouter } from "next/navigation"
 interface Area {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
   slug: string
 }
 
@@ -123,7 +125,7 @@ export function HeroSection({ lng, dict, areas, counts }: HeroSectionProps) {
                 <SelectContent>
                   {areas.map((area) => (
                     <SelectItem key={area.id} value={area.name}>
-                      {area.name}
+                      {areaLabel(area, lng)}
                     </SelectItem>
                   ))}
                 </SelectContent>

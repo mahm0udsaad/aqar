@@ -1,4 +1,5 @@
 "use client"
+import { areaLabel } from "@/lib/utils"
 
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -15,6 +16,8 @@ import { buildSearchUrl } from "@/lib/search-params"
 interface Area {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
   slug: string
 }
 
@@ -200,7 +203,7 @@ export function SearchFilterForm({
               const areaKey = areaToKeyMap[area.name] || area.slug
               return (
                 <SelectItem key={area.id} value={area.name}>
-                  {dict.areas[areaKey as keyof typeof dict.areas] || area.name}
+                  {areaLabel(area, lng) || dict.areas[areaKey as keyof typeof dict.areas] || area.name}
                 </SelectItem>
               )
             })}

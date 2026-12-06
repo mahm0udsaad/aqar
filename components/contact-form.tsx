@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast"
 import { Send, Loader2 } from "lucide-react"
 import type { Locale } from "@/lib/i18n/config"
+import { submitContactMessage } from "@/lib/actions/contact"
 
 interface ContactFormProps {
   dict: any
@@ -33,8 +34,8 @@ export function ContactForm({ dict, lng }: ContactFormProps) {
     setLoading(true)
 
     try {
-      // Simulate form submission
-      await new Promise((resolve) => setTimeout(resolve, 2000))
+      const result = await submitContactMessage(formData, lng)
+      if (!result.success) throw new Error(result.message)
 
       toast({
         title: dict.contact.messageSent,
@@ -52,7 +53,7 @@ export function ContactForm({ dict, lng }: ContactFormProps) {
     } catch (error) {
       toast({
         title: dict.contact.messageError,
-        description: dict.contact.messageErrorDesc,
+        description: error instanceof Error ? error.message : dict.contact.messageErrorDesc,
         variant: "destructive",
       })
     } finally {

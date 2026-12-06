@@ -104,3 +104,96 @@ export function categoryLabel(cat: { name?: string | null; name_ar?: string | nu
   if (!cat) return null
   return lng === "ar" ? cat.name_ar || cat.name || null : cat.name_en || cat.name || null
 }
+
+/** Inside the unit. `value` is the stored key (English, same as the admin form). */
+export const FEATURES = [
+  { value: "Air Conditioning", ar: "تكييف", en: "Air conditioning" },
+  { value: "Balcony", ar: "بلكونة", en: "Balcony" },
+  { value: "Built-in Wardrobes", ar: "دواليب حائط", en: "Built-in wardrobes" },
+  { value: "Kitchen Appliances", ar: "مطبخ بالأجهزة", en: "Kitchen with appliances" },
+  { value: "Dishwasher", ar: "غسالة أطباق", en: "Dishwasher" },
+  { value: "Floorboards", ar: "أرضيات خشب", en: "Wooden floors" },
+  { value: "Gas Cooking", ar: "غاز طبيعي", en: "Natural gas" },
+  { value: "Internal Laundry", ar: "غرفة غسيل", en: "Laundry room" },
+  { value: "Maid Room", ar: "غرفة خادمة", en: "Maid's room" },
+  { value: "Private Garden", ar: "حديقة خاصة", en: "Private garden" },
+  { value: "Private Roof", ar: "روف خاص", en: "Private roof" },
+  { value: "View", ar: "إطلالة مميزة", en: "Nice view" },
+  { value: "Pets Allowed", ar: "مسموح بالحيوانات الأليفة", en: "Pets allowed" },
+  { value: "Parking", ar: "جراج / مكان سيارة", en: "Parking" },
+  { value: "Garden", ar: "حديقة", en: "Garden" },
+  { value: "Pool Access", ar: "استخدام حمام السباحة", en: "Pool access" },
+  { value: "Gym Access", ar: "استخدام الجيم", en: "Gym access" },
+] as const
+
+/** In the building or compound. */
+export const AMENITIES = [
+  { value: "Elevator", ar: "أسانسير", en: "Elevator" },
+  { value: "Security", ar: "أمن وحراسة", en: "Security" },
+  { value: "Parking", ar: "جراج", en: "Parking" },
+  { value: "Swimming Pool", ar: "حمام سباحة", en: "Swimming pool" },
+  { value: "Gym", ar: "جيم", en: "Gym" },
+  { value: "Garden", ar: "مساحات خضراء", en: "Green areas" },
+  { value: "Playground", ar: "منطقة ألعاب أطفال", en: "Kids' playground" },
+  { value: "Backup Generator", ar: "مولد كهرباء", en: "Backup generator" },
+  { value: "Mosque", ar: "مسجد", en: "Mosque" },
+  { value: "Shops", ar: "محلات وخدمات", en: "Shops and services" },
+  { value: "Club House", ar: "كلوب هاوس", en: "Club house" },
+  { value: "BBQ Area", ar: "منطقة شواء", en: "BBQ area" },
+  { value: "Tennis Court", ar: "ملعب تنس", en: "Tennis court" },
+  { value: "Sauna", ar: "ساونا", en: "Sauna" },
+  { value: "Concierge", ar: "خدمة استقبال", en: "Concierge" },
+  { value: "Rooftop Terrace", ar: "تراس على السطح", en: "Rooftop terrace" },
+] as const
+
+/** Label of a feature/amenity key in the page language; free text typed by a user is shown as written. */
+export function featureLabel(value: string, lng: string) {
+  const item = [...FEATURES, ...AMENITIES].find((i) => i.value === value)
+  return item ? (lng === "ar" ? item.ar : item.en) : value
+}
+
+export const MAX_LISTING_VIDEOS = 3
+
+const COORDS = /(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/
+
+/**
+ * Turns what a person pastes from Google Maps (an embed <iframe>, a maps link with coordinates,
+ * or plain "lat, lng") into a safe embed address. Returns null for anything else.
+ */
+export function mapEmbedFromInput(input: string | null | undefined): { url: string; lat: number | null; lng: number | null } | null {
+  let s = (input || "").trim()
+  if (!s) return null
+  const src = s.match(/src=["']([^"']+)["']/i)
+  if (src) s = src[1]
+  s = s.replace(/&amp;/g, "&")
+
+  const coords = s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || s.match(/[?&](?:q|ll|query|center)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i) || s.match(COORDS)
+  if (coords) {
+    const lat = Number(coords[1])
+    const lng = Number(coords[2])
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { url: `https://maps.google.com/maps?q=${lat},${lng}&z=16&output=embed`, lat, lng }
+    }
+  }
+
+  try {
+    const u = new URL(s)
+    if (u.protocol !== "https:") return null
+    const host = u.hostname.replace(/^www\./, "")
+    if (host === "google.com" && u.pathname.startsWith("/maps/embed")) return { url: u.toString(), lat: null, lng: null }
+    if (host === "maps.google.com" && u.searchParams.get("output") === "embed") return { url: u.toString(), lat: null, lng: null }
+  } catch {}
+  return null
+}
+
+/** Land has no rooms, bathrooms, floors or finishing. */
+export function isLandCategory(c: { slug?: string | null; name?: string | null; name_ar?: string | null; name_en?: string | null } | null | undefined) {
+  if (!c) return false
+  if (c.slug === "land" || c.slug === "lands") return true
+  return /\bland\b|أرض|اراضي|أراضي/i.test([c.name, c.name_ar, c.name_en].filter(Boolean).join(" "))
+}
+
+/** Shops and offices: rooms are optional. */
+export function isCommercialCategory(c: { slug?: string | null; name_en?: string | null } | null | undefined) {
+  return !!c && (c.slug === "commercial" || /commercial|shop|office/i.test(c.name_en || ""))
+}

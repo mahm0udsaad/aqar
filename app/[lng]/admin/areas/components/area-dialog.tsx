@@ -22,6 +22,8 @@ import { AreaImageCrop } from "@/components/admin/area-image-crop"
 interface Area {
   id: string
   name: string
+  name_ar?: string | null
+  name_en?: string | null
   slug: string
   description: string | null
   order_index: number | null
@@ -40,7 +42,8 @@ interface AreaDialogProps {
 export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogProps) {
   const [isPending, startTransition] = useTransition()
   const [formData, setFormData] = useState({
-    name: area?.name || "",
+    nameAr: area?.name_ar || area?.name || "",
+    nameEn: area?.name_en || area?.name || "",
     description: area?.description || "",
     orderIndex: area?.order_index?.toString() || "",
     isActive: area?.is_active ?? true,
@@ -52,7 +55,8 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
 
   const resetForm = () => {
     setFormData({
-      name: area?.name || "",
+      nameAr: area?.name_ar || area?.name || "",
+    nameEn: area?.name_en || area?.name || "",
       description: area?.description || "",
       orderIndex: area?.order_index?.toString() || "",
       isActive: area?.is_active ?? true,
@@ -73,7 +77,8 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
   useEffect(() => {
     if (open) {
       setFormData({
-        name: area?.name || "",
+        nameAr: area?.name_ar || area?.name || "",
+    nameEn: area?.name_en || area?.name || "",
         description: area?.description || "",
         orderIndex: area?.order_index?.toString() || "",
         isActive: area?.is_active ?? true,
@@ -90,7 +95,8 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
     
     startTransition(async () => {
       const formDataObj = new FormData()
-      formDataObj.append("name", formData.name)
+      formDataObj.append("nameAr", formData.nameAr)
+      formDataObj.append("nameEn", formData.nameEn)
       formDataObj.append("description", formData.description)
       formDataObj.append("orderIndex", formData.orderIndex)
       formDataObj.append("isActive", formData.isActive.toString())
@@ -134,7 +140,7 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
       <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {area ? `Edit ${area.name}` : "Create New Area"}
+            {area ? `${lng === "ar" ? "تعديل" : "Edit"} ${lng === "ar" ? area.name_ar || area.name : area.name_en || area.name}` : lng === "ar" ? "إضافة منطقة جديدة" : "Create New Area"}
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -215,20 +221,35 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
             </div>
           </div>
 
-          {/* Name and Order Index - Horizontal Layout */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2">
-              <Label htmlFor="name" className="text-sm font-medium">Area Name *</Label>
+          {/* Names (one per site language) and order */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="nameAr" className="text-sm font-medium">الاسم بالعربي (للموقع العربي) *</Label>
               <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => handleInputChange("name", e.target.value)}
-                placeholder="e.g., New Cairo"
-                className={`mt-1 ${errors.name ? "border-red-500" : ""}`}
+                id="nameAr"
+                dir="rtl"
+                value={formData.nameAr}
+                onChange={(e) => handleInputChange("nameAr", e.target.value)}
+                placeholder="مثال: القاهرة الجديدة"
+                className={`mt-1 ${errors.nameAr ? "border-red-500" : ""}`}
               />
-              {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name[0]}</p>}
+              {errors.nameAr && <p className="text-xs text-red-500 mt-1">{errors.nameAr[0]}</p>}
             </div>
-            
+            <div>
+              <Label htmlFor="nameEn" className="text-sm font-medium">English name (for the English site) *</Label>
+              <Input
+                id="nameEn"
+                dir="ltr"
+                value={formData.nameEn}
+                onChange={(e) => handleInputChange("nameEn", e.target.value)}
+                placeholder="e.g., New Cairo"
+                className={`mt-1 ${errors.nameEn ? "border-red-500" : ""}`}
+              />
+              {errors.nameEn && <p className="text-xs text-red-500 mt-1">{errors.nameEn[0]}</p>}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label htmlFor="orderIndex" className="text-sm font-medium">Order</Label>
               <Input

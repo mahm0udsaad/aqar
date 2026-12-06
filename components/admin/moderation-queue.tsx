@@ -1,4 +1,5 @@
 "use client"
+import { areaLabel } from "@/lib/utils"
 
 import { useState, useTransition } from "react"
 import Link from "next/link"
@@ -76,14 +77,13 @@ export function ModerationQueue({ lng, items }: { lng: string; items: QueueItem[
       {items.map((item) => (
         <Card key={item.id} className={pending ? "opacity-70" : ""}>
           <CardContent className="p-4 flex flex-col md:flex-row gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={assetUrl(item.thumbnail_url || "/placeholder.svg")} alt="" className="w-full md:w-48 h-36 object-cover rounded-md bg-muted" />
             <div className="flex-1 min-w-0 space-y-2">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="font-semibold text-lg leading-tight">{item.title}</div>
                   <div className="text-sm text-muted-foreground">
-                    {[lng === "ar" ? item.category_name_ar || item.category_name : item.category_name, item.property_type === "rent" ? t("إيجار", "Rent") : t("بيع", "Sale"), item.area].filter(Boolean).join(" · ")}
+                    {[lng === "ar" ? item.category_name_ar || item.category_name : item.category_name, item.property_type === "rent" ? t("إيجار", "Rent") : t("بيع", "Sale"), areaLabel(item as any, lng)].filter(Boolean).join(" · ")}
                   </div>
                 </div>
                 <div className="text-end">

@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import {
   formatPriceDetailed,
-  formatPricePerMeter, assetUrl } from "@/lib/utils"
+  formatPricePerMeter, assetUrl, areaLabel } from "@/lib/utils"
 import {
   Phone,
   MessageCircle,
@@ -33,7 +33,7 @@ import type { Locale } from "@/lib/i18n/config"
 import { PropertyImage } from "@/lib/types"
 import { AreaRatingsDisplay } from "@/components/area-ratings-display"
 import { ContactCard } from "@/components/listing/contact-card"
-import { FINISHING, PAYMENT_TYPES, categoryLabel, labelOf, tr } from "@/lib/listing-options"
+import { FINISHING, PAYMENT_TYPES, categoryLabel, featureLabel, labelOf, tr } from "@/lib/listing-options"
 
 interface PropertyDetailsProps {
   property: PropertyWithDetails
@@ -49,25 +49,7 @@ export function PropertyDetails({ property, lng, isPublic = true, similar = [] }
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0)
   const relatedProperties = similar
 
-  const translateFeature = (feature: string) => {
-    if (lng !== 'ar') return feature
-    const map: Record<string, string> = {
-      'Air Conditioning': 'تكييف هواء',
-      'Balcony': 'شرفة',
-      'Built-in Wardrobes': 'خزائن مدمجة',
-      'Dishwasher': 'جلاية صحون',
-      'Floorboards': 'أرضيات خشبية',
-      'Gas Cooking': 'طهي بالغاز',
-      'Internal Laundry': 'غسيل داخلي',
-      'Pets Allowed': 'مسموح بالحيوانات الأليفة',
-      'Parking': 'موقف سيارات',
-      'Garden': 'حديقة',
-      'Pool Access': 'وصول للمسبح',
-      'Gym Access': 'وصول لصالة الألعاب',
-    }
-    return map[feature] || feature
-  }
-
+  const translateFeature = (feature: string) => featureLabel(feature, lng)
 
   if (!property) {
     notFound()
@@ -260,7 +242,7 @@ export function PropertyDetails({ property, lng, isPublic = true, similar = [] }
                 <div className="flex items-center text-gray-600 mb-4">
                   <MapPin className="w-5 h-5 mr-2" />
                   <span className="text-lg">
-                    {displayLocation}, {property.area}
+                    {displayLocation}, {areaLabel(property, lng)}
                   </span>
                 </div>
 
@@ -380,23 +362,33 @@ export function PropertyDetails({ property, lng, isPublic = true, similar = [] }
                 </div>
               </div>
 
-              {/* Features */}
-              <div className="mb-6">
-                <h2 className="text-xl font-semibold mb-3">
-                  {lng === "ar" ? "المميزات والمرافق" : "Features & Amenities"}
-                </h2>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {property.features?.map((feature: string, index: number) => (
-                    <div
-                      key={index}
-                      className="flex items-center p-3 bg-muted rounded-lg"
-                    >
-                      <div className="w-2 h-2 bg-primary rounded-full mr-3"></div>
-                      <span className="text-sm">{translateFeature(feature)}</span>
-                    </div>
-                  ))}
+              {/* Features (inside the unit) and amenities (building / compound) */}
+              {(property.features?.length || 0) > 0 && (
+                <div className="mb-6">
+                  <h2 className="text-xl font-semibold mb-3">{lng === "ar" ? "مميزات العقار" : "Property features"}</h2>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    {property.features?.map((feature: string, index: number) => (
+                      <div key={index} className="flex items-center p-3 bg-muted rounded-lg">
+                        <div className="w-2 h-2 bg-primary rounded-full me-3"></div>
+                        <span className="text-sm">{translateFeature(feature)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
+              {(property.amenities?.length || 0) > 0 && (
+                <div className="mb-6">
+                  <h2 className="text-xl font-semibold mb-3">{lng === "ar" ? "مرافق المبنى والكمبوند" : "Building & compound amenities"}</h2>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    {property.amenities?.map((amenity: string, index: number) => (
+                      <div key={index} className="flex items-center p-3 bg-muted rounded-lg">
+                        <div className="w-2 h-2 bg-primary rounded-full me-3"></div>
+                        <span className="text-sm">{translateFeature(amenity)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -424,7 +416,7 @@ export function PropertyDetails({ property, lng, isPublic = true, similar = [] }
           {property.areas && (
             <AreaRatingsDisplay 
               areaId={property.areas.id}
-              areaName={property.areas.name}
+              areaName={areaLabel(property.areas, lng)}
               showAddButton={true}
               lng={lng}
             />
@@ -466,7 +458,7 @@ export function PropertyDetails({ property, lng, isPublic = true, similar = [] }
                     title: displayTitle,
                     price: property.price,
                     location: displayLocation,
-                    area: property.area,
+                    area: areaLabel(property, lng),
                     bedrooms: property.bedrooms,
                     bathrooms: property.bathrooms,
                     size: property.size,

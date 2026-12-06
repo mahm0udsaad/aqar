@@ -71,3 +71,59 @@ export async function saveProfile(input: z.input<typeof ProfileSchema>, lng: str
   revalidatePath("/", "layout")
   return { success: true }
 }
+
+export async function exportMyAccountData() {
+  const user = await getCurrentUser()
+  if (!user) return null
+  const [listings, favorites, conversations, messages, ratings] = await Promise.all([
+    query(`SELECT * FROM properties WHERE owner_id = $1 ORDER BY created_at`, [user.id]),
+    query(`SELECT property_id FROM loved_properties WHERE user_id = $1`, [user.id]),
+    query(`SELECT * FROM conversations WHERE buyer_id = $1 OR owner_id = $1 ORDER BY created_at`, [user.id]),
+    query(`SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.buyer_id = $1 OR c.owner_id = $1 ORDER BY m.created_at`, [user.id]),
+    query(`SELECT * FROM area_ratings WHERE user_id = $1 ORDER BY created_at`, [user.id]).catch(() => ({ rows: [] })),
+  ])
+  return {
+    exported_at: new Date().toISOString(),
+    profile: user,
+    listings: listings.rows,
+    favorites: favorites.rows,
+    conversations: conversations.rows,
+    messages: messages.rows,
+    area_ratings: ratings.rows,
+  }
+}
+
+export async function getMyDeletionRequest() {
+  const user = await getCurrentUser()
+  if (!user) return null
+  const result = await query<{ id: string; status: string; requested_at: string }>(
+    `SELECT id, status, requested_at FROM account_deletion_requests WHERE user_id = $1 AND status = 'pending' ORDER BY requested_at DESC LIMIT 1`,
+    [user.id],
+  )
+  return result.rows[0] || false
+}
+
+export async function requestAccountDeletion(reason = "") {
+  const user = await getCurrentUser()
+  if (!user) return { success: false, message: "Please sign in" }
+  await query(
+    `INSERT INTO account_deletion_requests (user_id, reason) VALUES ($1, $2)
+     ON CONFLICT (user_id) WHERE status = 'pending' DO UPDATE SET reason = EXCLUDED.reason, requested_at = now()`,
+    [user.id, reason.trim().slice(0, 500) || null],
+  )
+  await query(
+    `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en)
+     VALUES ($1, 'account', 'تم استلام طلب حذف الحساب', 'Account deletion requested', 'سنراجع الطلب قبل حذف بياناتك نهائياً.', 'We will review the request before permanently deleting your data.')`,
+    [user.id],
+  ).catch(() => {})
+  revalidatePath("/", "layout")
+  return { success: true }
+}
+
+export async function cancelAccountDeletion() {
+  const user = await getCurrentUser()
+  if (!user) return { success: false }
+  await query(`UPDATE account_deletion_requests SET status = 'cancelled' WHERE user_id = $1 AND status = 'pending'`, [user.id])
+  revalidatePath("/", "layout")
+  return { success: true }
+}

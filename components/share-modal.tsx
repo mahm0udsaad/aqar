@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { areaLabel } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -101,7 +102,7 @@ export function ShareModal({ property, isOpen, onClose }: ShareModalProps) {
               {localizedTitle}
             </h3>
             <p className="text-sm text-muted-foreground">
-              {localizedLocation}, {property.area}
+              {localizedLocation}, {areaLabel(property as any, "en")}
             </p>
             <p className="text-sm font-medium text-primary">
               {property.price?.toLocaleString()} EGP

@@ -5,6 +5,7 @@ import { getDictionary } from "@/lib/i18n/get-dictionary"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/lib/auth/auth-context"
 import { ComparisonProvider } from "@/contexts/comparison-context"
+import { CompareBar } from "@/components/compare-bar"
 import { FavoritesProvider } from "@/contexts/favorites-context"
 import { ChatProvider } from "@/components/chat/chat-dock"
 import { Toaster } from "@/components/ui/toaster"
@@ -76,6 +77,7 @@ export default async function RootLayout({
               <ChatProvider lng={lng}>
                 <ComparisonProvider>
                   {children}
+                  <CompareBar lng={lng} />
                 </ComparisonProvider>
               </ChatProvider>
             </FavoritesProvider>

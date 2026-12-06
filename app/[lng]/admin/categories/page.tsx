@@ -9,6 +9,7 @@ import { CategoryGrid } from "./components/category-grid"
 import { CategoryDialog } from "./components/category-dialog"
 import { getDictionary } from "@/lib/i18n/get-dictionary"
 import { Locale } from "@/lib/i18n/config"
+import { requireAdminPage } from "@/lib/auth/session"
 
 interface PageProps {
   params: Promise<{ lng: Locale }>
@@ -16,6 +17,7 @@ interface PageProps {
 
 export default async function AdminCategoriesPage({ params }: PageProps) {
   const { lng } = await params
+  await requireAdminPage(lng)
   const supabase = createDb()
   const dict = await getDictionary(lng)
 
@@ -29,7 +31,7 @@ export default async function AdminCategoriesPage({ params }: PageProps) {
     .order("order_index", { ascending: true })
 
   // Transform data to include property counts
-  const categoriesWithCounts = categories?.map(category => ({
+  const categoriesWithCounts = categories?.map((category: any) => ({
     ...category,
     propertyCount: category.properties?.length || 0,
   })) || []

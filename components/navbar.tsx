@@ -20,6 +20,7 @@ import {
 import { Menu, Search, User, Settings, LogOut, Heart, Globe, GitCompare } from "lucide-react"
 import { SearchFiltersSheet } from "./search-filters-sheet"
 import { useComparison } from "@/contexts/comparison-context"
+import { useFavorites } from "@/contexts/favorites-context"
 import { PostListingButton } from "@/components/nav/post-listing-button"
 import { UserMenu, accountLinks } from "@/components/nav/user-menu"
 
@@ -37,6 +38,8 @@ export function Navbar({ lng, dict }: NavbarProps) {
   const isSearchPage = pathname.includes("/search")
   const hideFloatingPost = pathname.includes("/listings/new") || pathname.includes("/account") || pathname.includes("/admin")
   const { count: comparisonCount } = useComparison()
+  const { ids: favoriteIds } = useFavorites()
+  const favoritesCount = favoriteIds.size
 
   useEffect(() => {
     const handleScroll = () => {
@@ -119,15 +122,26 @@ export function Navbar({ lng, dict }: NavbarProps) {
               {dict.nav.contact}
             </Link>
 
-            {/* Comparison Button */}
-            <Link href={`/${lng}/compare`} className="relative">
+            {/* Favorite properties */}
+            <Link href={`/${lng}/account/favorites`} aria-label={lng === "ar" ? "العقارات المفضلة" : "Favorite properties"}>
+              <Button variant="ghost" size="sm" className="flex items-center gap-2">
+                <Heart className={`h-4 w-4 ${favoritesCount > 0 ? "fill-red-500 text-red-500" : ""}`} />
+                <span className="hidden lg:inline">{lng === "ar" ? "المفضلة" : "Favorites"}</span>
+                {favoritesCount > 0 && (
+                  <Badge className="h-5 min-w-5 px-1 flex items-center justify-center text-xs bg-red-500 hover:bg-red-500">
+                    {favoritesCount}
+                  </Badge>
+                )}
+              </Button>
+            </Link>
+
+            {/* Comparison */}
+            <Link href={`/${lng}/compare`} aria-label={lng === "ar" ? "مقارنة العقارات" : "Compare properties"}>
               <Button variant="ghost" size="sm" className="flex items-center gap-2">
                 <GitCompare className="h-4 w-4" />
-                <span className="hidden lg:inline">
-                  {lng === "ar" ? "المقارنة" : "Compare"}
-                </span>
+                <span className="hidden lg:inline">{lng === "ar" ? "مقارنة العقارات" : "Compare"}</span>
                 {comparisonCount > 0 && (
-                  <Badge variant="destructive" className="h-5 w-5 p-0 flex items-center justify-center text-xs">
+                  <Badge className="h-5 min-w-5 px-1 flex items-center justify-center text-xs bg-blue-600 hover:bg-blue-600">
                     {comparisonCount}
                   </Badge>
                 )}
@@ -188,10 +202,21 @@ export function Navbar({ lng, dict }: NavbarProps) {
                     <Link href={`/${lng}/contact`} className="text-lg font-medium py-2 px-3 rounded-md hover:bg-accent">
                       {dict.nav.contact}
                     </Link>
+                    <Link href={`/${lng}/account/favorites`} className="text-lg font-medium py-2 px-3 rounded-md hover:bg-accent flex items-center justify-between">
+                      <span className="flex items-center gap-2">
+                        <Heart className="h-5 w-5" />
+                        {lng === "ar" ? "العقارات المفضلة" : "Favorite properties"}
+                      </span>
+                      {favoritesCount > 0 && (
+                        <Badge className="h-5 min-w-5 px-1 flex items-center justify-center text-xs bg-red-500 hover:bg-red-500">
+                          {favoritesCount}
+                        </Badge>
+                      )}
+                    </Link>
                     <Link href={`/${lng}/compare`} className="text-lg font-medium py-2 px-3 rounded-md hover:bg-accent flex items-center justify-between">
                       <span className="flex items-center gap-2">
                         <GitCompare className="h-5 w-5" />
-                        {lng === "ar" ? "المقارنة" : "Compare"}
+                        {lng === "ar" ? "مقارنة العقارات" : "Compare properties"}
                       </span>
                       {comparisonCount > 0 && (
                         <Badge variant="destructive" className="h-5 w-5 p-0 flex items-center justify-center text-xs">
@@ -223,6 +248,10 @@ export function Navbar({ lng, dict }: NavbarProps) {
                         <Link key={l.href} href={l.href} className="flex items-center text-lg py-2 px-3 rounded-md hover:bg-accent">
                           <l.icon className="h-5 w-5 me-2" />
                           {l.label}
+                          {(() => {
+                            const n = l.badge === "messages" ? userProfile?.unread_messages || 0 : l.badge === "notifications" ? userProfile?.unread_notifications || 0 : 0
+                            return n > 0 ? <span className="ms-auto rounded-full bg-red-600 text-white text-xs px-2">{n}</span> : null
+                          })()}
                         </Link>
                       ))}
                       {userProfile?.role === "admin" && (

@@ -32,7 +32,7 @@ export function FavoritesList({ lng }: { lng: string }) {
     return (
       <div className="text-center py-16 space-y-4">
         <Heart className="w-10 h-10 mx-auto text-muted-foreground" />
-        <h1 className="text-2xl font-bold">{tr(lng, "المفضلة", "Favorites")}</h1>
+        <h1 className="text-2xl font-bold">{tr(lng, "العقارات المفضلة", "Favorite properties")}</h1>
         <p className="text-muted-foreground">{tr(lng, "سجّل الدخول لتحفظ العقارات وترجع لها من أي جهاز.", "Sign in to save properties and find them on any device.")}</p>
         <Button onClick={() => openSignIn()}>{tr(lng, "تسجيل الدخول", "Sign in")}</Button>
       </div>
@@ -41,7 +41,7 @@ export function FavoritesList({ lng }: { lng: string }) {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl md:text-3xl font-bold">{tr(lng, "المفضلة", "Favorites")}</h1>
+      <h1 className="text-2xl md:text-3xl font-bold">{tr(lng, "العقارات المفضلة", "Favorite properties")}</h1>
       {items === null ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {[0, 1, 2].map((i) => (

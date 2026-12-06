@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from "react"
 import Link from "next/link"
-import { ArrowLeft, ArrowRight, Send } from "lucide-react"
+import { ArrowLeft, ArrowRight, Ban, Flag, Send } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { getConversation, sendMessage, type ChatMessage } from "@/lib/actions/chat"
+import { blockConversation, getConversation, reportConversation, sendMessage, type ChatMessage } from "@/lib/actions/chat"
 import { useAuth } from "@/lib/auth/auth-context"
 import { tr } from "@/lib/listing-options"
 import { assetUrl, cn } from "@/lib/utils"
@@ -38,6 +38,7 @@ export function ChatThread({
   const { refresh } = useAuth()
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
   const [text, setText] = useState(initialDraft || "")
+  const [blocked, setBlocked] = useState(false)
   const [pending, start] = useTransition()
   const bottom = useRef<HTMLDivElement>(null)
   const lastId = messages.length ? messages[messages.length - 1].id : 0
@@ -112,7 +113,6 @@ export function ChatThread({
             <Back className="w-5 h-5" />
           </Link>
         )}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={assetUrl(header.property_thumb || "/placeholder.svg")} alt="" className="w-11 h-11 rounded object-cover bg-muted" />
         <div className="min-w-0 flex-1">
           <div className="font-semibold truncate">{header.other_name}</div>
@@ -120,6 +120,8 @@ export function ChatThread({
             {header.property_title} · {Number(header.property_price).toLocaleString(lng === "ar" ? "ar-EG" : "en-US")} {t("ج.م", "EGP")}
           </Link>
         </div>
+        <button type="button" className="p-2 text-muted-foreground hover:text-destructive" title={t("إيقاف المحادثة", "Block conversation")} onClick={() => { start(async () => { const result = await blockConversation(conversationId, true, lng); if (result.success) setBlocked(true); else toast.error(result.message) }) }}><Ban className="h-4 w-4" /></button>
+        <button type="button" className="p-2 text-muted-foreground hover:text-destructive" title={t("إبلاغ", "Report")} onClick={() => { if (!window.confirm(t("إبلاغ عن هذه المحادثة وإيقافها؟", "Report and block this conversation?"))) return; start(async () => { const result = await reportConversation(conversationId, "other", lng); if (result.success) { setBlocked(true); toast.success(t("تم إرسال البلاغ", "Report submitted")) } else toast.error(result.message) }) }}><Flag className="h-4 w-4" /></button>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-muted/30">
@@ -141,9 +143,9 @@ export function ChatThread({
         <div ref={bottom} />
       </div>
 
-      {closed && (
+      {(closed || blocked) && (
         <div className="px-4 py-2 text-xs text-center bg-amber-50 text-amber-900 border-t">
-          {t("هذا الإعلان لم يعد متاحاً للعامة، لكن يمكنكما مواصلة المحادثة.", "This listing is no longer public, but you can keep chatting.")}
+          {blocked ? t("تم إيقاف هذه المحادثة.", "This conversation is blocked.") : t("هذا الإعلان لم يعد متاحاً للعامة، لكن يمكنكما مواصلة المحادثة.", "This listing is no longer public, but you can keep chatting.")}
         </div>
       )}
       <div className="border-t px-3 pt-2 flex gap-2 overflow-x-auto no-scrollbar" aria-label={t("رسائل مقترحة", "Suggested messages")}>
@@ -160,6 +162,7 @@ export function ChatThread({
       </div>
       <div className="p-3 flex gap-2 items-end">
         <Textarea
+          disabled={blocked}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -173,7 +176,7 @@ export function ChatThread({
           placeholder={t("اكتب رسالة…", "Write a message…")}
           className="min-h-[44px] max-h-32 resize-none"
         />
-        <Button onClick={send} disabled={pending || !text.trim()} size="icon" className="h-11 w-11 shrink-0" aria-label={t("إرسال", "Send")}>
+        <Button onClick={send} disabled={pending || blocked || !text.trim()} size="icon" className="h-11 w-11 shrink-0" aria-label={t("إرسال", "Send")}>
           <Send className={cn("w-5 h-5", lng === "ar" && "-scale-x-100")} />
         </Button>
       </div>

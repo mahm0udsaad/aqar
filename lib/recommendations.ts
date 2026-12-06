@@ -18,6 +18,7 @@ async function loadCards(ids: string[]) {
     .in("id", ids)
     .eq("status", "active")
     .eq("moderation_status", "approved")
+    .orFilters([{ col: "expires_at", op: "is", val: null }, { col: "expires_at", op: "gt", val: new Date().toISOString() }])
   const byId = new Map((data || []).map((p: any) => [p.id, p]))
   return ids
     .map((id) => byId.get(id))
@@ -43,6 +44,7 @@ export async function getSimilarListings(propertyId: string, limit = 4) {
        LEFT JOIN locations l ON l.id = c.location_id
        CROSS JOIN target t
       WHERE c.id <> t.id AND c.status = 'active' AND c.moderation_status = 'approved'
+        AND COALESCE(c.expires_at, 'infinity'::timestamptz) > now()
         AND c.property_type = t.property_type
       ORDER BY
         (CASE WHEN c.category_id = t.category_id THEN 3 ELSE 0 END
@@ -85,7 +87,8 @@ export async function getSuggestedListings(seedIds: string[], limit = 6) {
        FROM properties c
        LEFT JOIN locations l ON l.id = c.location_id
        CROSS JOIN profile pr
-      WHERE c.status = 'active' AND c.moderation_status = 'approved' AND NOT (c.id = ANY($1::uuid[]))
+      WHERE c.status = 'active' AND c.moderation_status = 'approved'
+        AND COALESCE(c.expires_at, 'infinity'::timestamptz) > now() AND NOT (c.id = ANY($1::uuid[]))
         AND pr.cats IS NOT NULL
       ORDER BY
         (CASE WHEN c.property_type = pr.ptype THEN 3 ELSE 0 END

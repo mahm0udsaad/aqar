@@ -85,7 +85,7 @@ export function PropertyGallery({ images, title }: PropertyGalleryProps) {
                 }`}
                 onClick={() => setSelectedImage(index)}
               >
-                <Image src={assetUrl(image.url || "/placeholder.svg")} alt={image.alt} fill className="object-cover" />
+                <Image src={assetUrl(image.url || "/placeholder.svg")} alt={image.alt || title} fill className="object-cover" />
               </div>
             ))}
           </div>
@@ -164,7 +164,7 @@ export function PropertyGallery({ images, title }: PropertyGalleryProps) {
                     >
                       <Image 
                         src={assetUrl(image.url || "/placeholder.svg")} 
-                        alt={image.alt} 
+                        alt={image.alt || title} 
                         fill 
                         className="object-cover" 
                       />

@@ -1,4 +1,4 @@
-import { assetUrl } from "@/lib/utils"
+import { assetUrl, areaLabel } from "@/lib/utils"
 export const revalidate = 0; // Ensure dynamic rendering
 
 import Image from "next/image"
@@ -34,7 +34,7 @@ export default async function HomePage({ params }: HomePageProps) {
       .then((data) => data.slice(0, 3))
       .catch(() => []),
     getCategories().catch(() => []),
-    getPopularAreasWithCounts().catch(() => []),
+    getPopularAreasWithCounts(lng).catch(() => []),
     getAreas().catch(() => []),
     getHomeHero().catch(() => null),
     getSiteCounts().catch(() => ({ sale: 0, rent: 0, advertisers: 0, newThisWeek: 0 })),
@@ -163,7 +163,7 @@ export default async function HomePage({ params }: HomePageProps) {
             <div>
               <div className={`flex items-center justify-between mb-6 ${lng === "ar" ? "flex-row-reverse" : ""}`}>
                 <h3 className="text-2xl font-bold text-foreground">{dict.home.propertiesForSale}</h3>
-                <Link href={`/${lng}/search?type=sale`}>
+                <Link href={`/${lng}/for-sale`}>
                   <Button variant="outline" size="sm">
                     {dict.home.viewAll}
                   </Button>
@@ -191,7 +191,7 @@ export default async function HomePage({ params }: HomePageProps) {
                         </h4>
                       </Link>
                       <p className="text-sm text-muted-foreground mb-1">
-                        {`${(lng === "ar" ? (property as any).location_ar : (property as any).location_en) || property.location}, ${property.area}`}
+                        {`${(lng === "ar" ? (property as any).location_ar : (property as any).location_en) || property.location}, ${areaLabel(property as any, lng)}`}
                       </p>
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-foreground">
@@ -211,7 +211,7 @@ export default async function HomePage({ params }: HomePageProps) {
             <div>
               <div className={`flex items-center justify-between mb-6 ${lng === "ar" ? "flex-row-reverse" : ""}`}>
                 <h3 className="text-2xl font-bold text-foreground">{dict.home.propertiesForRent}</h3>
-                <Link href={`/${lng}/search?type=rent`}>
+                <Link href={`/${lng}/for-rent`}>
                   <Button variant="outline" size="sm">
                     {dict.home.viewAll}
                   </Button>
@@ -239,7 +239,7 @@ export default async function HomePage({ params }: HomePageProps) {
                         </h4>
                       </Link>
                       <p className="text-sm text-muted-foreground mb-1">
-                        {`${(lng === "ar" ? (property as any).location_ar : (property as any).location_en) || property.location}, ${property.area}`}
+                        {`${(lng === "ar" ? (property as any).location_ar : (property as any).location_en) || property.location}, ${areaLabel(property as any, lng)}`}
                       </p>
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-foreground">

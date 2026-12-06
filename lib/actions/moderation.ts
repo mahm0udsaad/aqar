@@ -43,7 +43,7 @@ export async function getModerationQueue(): Promise<QueueItem[] | null> {
   if (!(await getAdminUser())) return null
   const res = await query<any>(
     `SELECT p.id, COALESCE(p.title_ar, p.title_en, p.title) AS title, COALESCE(p.description_ar, p.description_en, p.description) AS description,
-            p.price, p.size, p.price_per_meter, p.property_type::text, p.area, p.category_id, p.contact_phone,
+            p.price, p.size, p.price_per_meter, p.property_type::text, p.area, p.area_ar, p.area_en, p.category_id, p.contact_phone,
             c.name AS category_name, c.name_ar AS category_name_ar, p.thumbnail_url, p.submitted_at,
             u.full_name AS owner_name, u.email AS owner_email, u.phone AS owner_phone, u.account_type AS owner_type,
             u.created_at AS owner_created_at,
@@ -88,12 +88,24 @@ export async function approveListing(id: string) {
   const admin = await getAdminUser()
   if (!admin) return { success: false, message: "Admin access required" }
   if (!UUID.test(id)) return { success: false, message: "Invalid listing" }
-  await query(
+  const updated = await query<{ owner_id: string | null; title: string }>(
     `UPDATE properties SET moderation_status = 'approved', rejection_reason = NULL, reviewed_at = now(), reviewed_by = $2,
-            published_at = COALESCE(published_at, now()), updated_at = now()
-      WHERE id = $1 AND moderation_status = 'pending'`,
+            published_at = COALESCE(published_at, now()),
+            expires_at = CASE WHEN owner_id IS NOT NULL THEN now() + interval '90 days' ELSE expires_at END,
+            updated_at = now()
+      WHERE id = $1 AND moderation_status = 'pending'
+      RETURNING owner_id, COALESCE(title_ar, title_en, title) AS title`,
     [id, admin.id],
   )
+  const approved = updated.rows[0]
+  if (approved?.owner_id) {
+    await query(
+      `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en, link)
+       VALUES ($1, 'listing_approved', 'تم نشر إعلانك', 'Your listing is live', $2, $2, $3)`,
+      [approved.owner_id, approved.title, `/properties/${id}`],
+    ).catch(() => {})
+  }
+  await query(`INSERT INTO admin_audit_log (admin_id, action, target_type, target_id) VALUES ($1, 'listing.approve', 'property', $2)`, [admin.id, id]).catch(() => {})
   revalidatePath("/", "layout")
   return { success: true }
 }
@@ -105,11 +117,20 @@ export async function rejectListing(id: string, reason: string) {
   if (!admin) return { success: false, message: "Admin access required" }
   const parsed = RejectSchema.safeParse({ id, reason })
   if (!parsed.success) return { success: false, message: "Write the reason the owner will see" }
-  await query(
+  const updated = await query<{ owner_id: string | null; title: string }>(
     `UPDATE properties SET moderation_status = 'rejected', rejection_reason = $2, reviewed_at = now(), reviewed_by = $3, updated_at = now()
-      WHERE id = $1`,
+      WHERE id = $1 RETURNING owner_id, COALESCE(title_ar, title_en, title) AS title`,
     [parsed.data.id, parsed.data.reason, admin.id],
   )
+  const rejected = updated.rows[0]
+  if (rejected?.owner_id) {
+    await query(
+      `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en, link)
+       VALUES ($1, 'listing_rejected', 'إعلانك يحتاج تعديلاً', 'Your listing needs changes', $2, $2, $3)`,
+      [rejected.owner_id, parsed.data.reason, `/account/listings/${id}/edit`],
+    ).catch(() => {})
+  }
+  await query(`INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, details) VALUES ($1, 'listing.reject', 'property', $2, jsonb_build_object('reason', $3::text))`, [admin.id, id, parsed.data.reason]).catch(() => {})
   revalidatePath("/", "layout")
   return { success: true }
 }
@@ -170,6 +191,22 @@ export async function resolveReport(id: string, outcome: "resolved" | "dismissed
       `UPDATE properties SET moderation_status = 'rejected', rejection_reason = $2, reviewed_at = now(), reviewed_by = $3 WHERE id = $1`,
       [propertyId, "تم إيقاف الإعلان بعد بلاغ من الزوار. عدّل البيانات وأعد إرساله للمراجعة.", admin.id],
     )
+    const owner = await query<{ owner_id: string | null; title: string }>(
+      `SELECT owner_id, COALESCE(NULLIF(title_ar, ''), NULLIF(title_en, ''), title) AS title FROM properties WHERE id = $1`,
+      [propertyId],
+    )
+    if (owner.rows[0]?.owner_id) {
+      await query(
+        `INSERT INTO user_notifications (user_id, kind, title_ar, title_en, body_ar, body_en, link)
+         VALUES ($1, 'listing_reported', 'تم إيقاف إعلانك بعد بلاغ', 'Your listing was paused after a report', $2, $3, $4)`,
+        [
+          owner.rows[0].owner_id,
+          `"${owner.rows[0].title}": عدّل البيانات وأعد إرساله للمراجعة.`,
+          `"${owner.rows[0].title}": update the details and send it for review again.`,
+          `/account/listings/${propertyId}/edit`,
+        ],
+      ).catch(() => {})
+    }
     // close the other open reports on the same listing too
     await query(`UPDATE listing_reports SET status = 'resolved', resolved_at = now(), resolved_by = $2 WHERE property_id = $1 AND status = 'open'`, [propertyId, admin.id])
   }

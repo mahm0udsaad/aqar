@@ -4,6 +4,7 @@ import { createDb } from "@/lib/db"
 import type { Database } from "@/lib/supabase/types"
 import { getDictionary } from "@/lib/i18n/get-dictionary"
 import type { Locale } from "@/lib/i18n/config"
+import { requireAdminPage } from "@/lib/auth/session"
 
 interface PageProps {
   params: Promise<{ lng: Locale }>
@@ -11,6 +12,7 @@ interface PageProps {
 
 export default async function AreasPage({ params }: PageProps) {
   const { lng } = await params
+  await requireAdminPage(lng)
   const supabase = createDb()
   const dict = await getDictionary(lng)
 

@@ -11,7 +11,7 @@ import type { Locale } from "@/lib/i18n/config"
 import {
   formatPrice,
   formatPriceDetailed,
-  formatPricePerMeter, assetUrl } from "@/lib/utils"
+  formatPricePerMeter, assetUrl, areaLabel } from "@/lib/utils"
 import { LoveButton } from "@/components/love-button"
 import { ShareModal } from "@/components/share-modal"
 import { PropertyComparisonButton } from "@/components/property-comparison-button"
@@ -43,12 +43,13 @@ export function PropertyCard({
   lng,
   featured = false,
 }: PropertyCardProps) {
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false)
+  const [imageLoaded, setImageLoaded] = useState(false)
+
   if (!property) {
     return null // Don't render anything if no property is passed
   }
 
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false)
-  const [imageLoaded, setImageLoaded] = useState(false);
   const displayTitle = lng === "ar"
     ? (property as any).title_ar || (property as any).title_en
     : (property as any).title_en || (property as any).title_ar
@@ -121,7 +122,7 @@ export function PropertyCard({
         </div>
 
         {/* Action Buttons */}
-        <div className="absolute top-2 right-2 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="absolute top-2 right-2 flex flex-col gap-1">
           <LoveButton lng={lng} propertyId={property.id} size="sm" />
           <Button
             size="icon"
@@ -162,7 +163,7 @@ export function PropertyCard({
         <div className="flex items-center text-slate-600 mb-3">
           <MapPin className="w-4 h-4 mr-1" />
           <span className="text-sm">
-            {displayLocation}, {property.area}
+            {displayLocation}, {areaLabel(property, lng)}
           </span>
         </div>
 
@@ -196,7 +197,7 @@ export function PropertyCard({
               title: displayTitle,
               price: property.price,
               location: displayLocation,
-              area: property.area,
+              area: areaLabel(property, lng),
               bedrooms: property.bedrooms,
               bathrooms: property.bathrooms,
               size: property.size,

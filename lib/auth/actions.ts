@@ -25,6 +25,7 @@ export async function signInWithDevLogin(formData: FormData) {
   })
 }
 
-export async function signOutAction(lng: string = "ar") {
-  await signOut({ redirectTo: `${BASE_PATH}/${lng === "en" ? "en" : "ar"}` })
+/** Clears the session cookie. The caller then reloads the page, so nothing from the old account stays in memory. */
+export async function signOutAction() {
+  await signOut({ redirect: false })
 }

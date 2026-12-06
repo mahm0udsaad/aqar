@@ -21,6 +21,7 @@ export interface UserProfile {
   is_suspended: boolean
   needs_onboarding: boolean
   unread_messages: number
+  unread_notifications?: number
 }
 
 interface AuthContextType {
@@ -94,8 +95,9 @@ export function AuthProvider({
   // so visitors who only browse, save or message are never interrupted.
 
   const signOut = useCallback(async (lang?: string) => {
-    setProfile(null)
-    await signOutAction(lang || lng)
+    await signOutAction()
+    // Full page load: chat, notifications and other per-account state start clean for whoever signs in next.
+    window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/${(lang || lng) === "en" ? "en" : "ar"}`)
   }, [lng])
 
   const openSignIn = useCallback((redirectTo?: string) => {

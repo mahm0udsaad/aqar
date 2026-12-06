@@ -60,10 +60,16 @@ const DraggableVideoItem: React.FC<DraggableVideoItemProps> = ({
   })
 
   drag(drop(ref))
+  const attachPreview = (node: HTMLDivElement | null) => {
+    preview(node)
+  }
+  const attachDrag = (node: HTMLDivElement | null) => {
+    drag(node)
+  }
 
   return (
     <div
-      ref={preview}
+      ref={attachPreview}
       style={{ opacity: isDragging ? 0.5 : 1 }}
       className="relative group"
     >
@@ -71,7 +77,7 @@ const DraggableVideoItem: React.FC<DraggableVideoItemProps> = ({
         ref={ref}
         className="flex items-start gap-4 p-3 border rounded-lg bg-gray-50"
       >
-        <div className="cursor-move" ref={drag}>
+        <div className="cursor-move" ref={attachDrag}>
           <GripVertical className="h-5 w-5 text-gray-400" />
         </div>
         <div className="relative w-24 h-24 rounded-md overflow-hidden bg-black">

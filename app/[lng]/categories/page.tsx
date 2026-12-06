@@ -26,7 +26,7 @@ export default async function CategoriesPage({ params }: CategoriesPageProps) {
   console.log(categories)
   // Get property counts for each category
   const categoriesWithCounts = await Promise.all(
-    categories.map(async (category) => {
+    categories.map(async (category: any) => {
       const properties = await getProperties({ category: category.id })
       return { ...category, propertyCount: properties.length }
     }),

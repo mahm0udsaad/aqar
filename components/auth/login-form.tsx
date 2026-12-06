@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -65,6 +66,11 @@ export function LoginForm({ lng, dict, redirectTo, error }: LoginFormProps) {
               </Button>
             </form>
           )}
+          <p className="text-center text-xs text-muted-foreground pt-2">
+            <Link href={`/${lng}/auth/admin`} className="underline underline-offset-2">
+              {isAr ? "دخول الإدارة" : "Admin sign-in"}
+            </Link>
+          </p>
         </CardContent>
       </Card>
     </div>

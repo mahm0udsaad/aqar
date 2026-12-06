@@ -2,7 +2,8 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { Locale } from "@/lib/i18n/config";
 import { Navbar } from "@/components/navbar";
 
-export default async function PrivacyPolicyPage({ params: { lng } }: { params: { lng: Locale } }) {
+export default async function PrivacyPolicyPage({ params }: { params: Promise<{ lng: Locale }> }) {
+  const { lng } = await params;
   const dict = await getDictionary(lng);
 
   return (

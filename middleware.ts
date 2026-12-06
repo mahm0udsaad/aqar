@@ -45,7 +45,7 @@ export default auth((request) => {
   }
 
   // Static assets and uploaded files: no locale redirect, no auth
-  const PUBLIC_PREFIXES = ["/videos", "/images", "/categories", "/uploads"]
+  const PUBLIC_PREFIXES = ["/videos", "/images", "/categories", "/uploads", "/robots.txt", "/sitemap.xml"]
   if (PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return NextResponse.next()
   }
@@ -61,13 +61,11 @@ export default auth((request) => {
   const isAdminRoute = pathname === `/${locale}/admin` || pathname.startsWith(`/${locale}/admin/`)
 
   if (isAdminRoute) {
-    // First line of defence only: the admin layout and every admin action re-check the role in the database.
-    const role = (request.auth?.user as any)?.role
+    // Only checks that someone is signed in. The admin role is checked in the database by every
+    // admin page (requireAdminPage) and action, not here: the role saved in the login cookie is
+    // from sign-in time, so a user made admin later would be wrongly turned away.
     if (!request.auth?.user) {
       return redirectTo(request, `/${locale}/auth/login`, `?redirectTo=${encodeURIComponent(`${BASE_PATH}${pathname}`)}`)
-    }
-    if (role !== "admin") {
-      return redirectTo(request, `/${locale}`)
     }
   }
 
@@ -76,6 +74,6 @@ export default auth((request) => {
 
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4|mov|avi|wmv|flv|webm|mkv)$).*)",
+    "/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4|mov|avi|wmv|flv|webm|mkv)$).*)",
   ],
 }

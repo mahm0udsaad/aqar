@@ -1,4 +1,12 @@
-# End-to-End Testing for Real Estate Admin Dashboard
+# End-to-End testing
+
+The active production smoke suite is in `tests/e2e/current` and is selected by the root `playwright.config.ts`. It covers public rendering, authentication boundaries, health/SEO endpoints, and basic form validation on desktop and mobile Chromium.
+
+The older files under `tests/e2e/admin` are retained as historical admin-flow references. They target the removed email/password authentication UI and are not part of the active suite.
+
+Run the active suite against a local database-backed app with `npm run test:e2e`, or set `BASE_URL` to test an already-running staging environment.
+
+## Legacy admin suite
 
 This directory contains comprehensive end-to-end tests for the admin dashboard functionality using Playwright.
 
@@ -291,4 +299,4 @@ The tests use predictable patterns for test data:
 - Properties: `Test Property E2E ${timestamp}`
 - Categories: `Test Category E2E ${timestamp}`
 - Unique identifiers ensure no conflicts between test runs
-- All test data is automatically cleaned up after tests complete 
+- All test data is automatically cleaned up after tests complete

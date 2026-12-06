@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatPrice, assetUrl } from "@/lib/utils"
+import { categoryLabel } from "@/lib/listing-options"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Plus, Edit, Star, Eye, Building } from "lucide-react"
 import Image from "next/image"
@@ -13,59 +14,62 @@ import type { Database } from "@/lib/supabase/types"
 import { DeletePropertyButton } from "./delete-property-button"
 import { ToggleFeaturedButton } from "./toggle-featured-button"
 import { Locale } from "@/lib/i18n/config"
-import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragOverlay } from '@dnd-kit/core'
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
-import { useState, useTransition } from 'react'
-import { updatePropertyOrder } from '@/lib/actions/properties'
+import { useEffect, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { setListingPinned, moveListingPin, clearListingPins } from '@/lib/actions/properties'
 import { toast } from 'sonner'
-import { GripVertical } from 'lucide-react'
+import { ArrowUp, ArrowDown, Pin, PinOff, RotateCcw } from 'lucide-react'
 
 type PropertyWithDetails = Database["public"]["Tables"]["properties"]["Row"] & {
   categories: { id: string; name: string } | null;
   property_images: { id: string; url: string; alt_text: string | null; is_main: boolean; order_index: number | null }[];
 };
 
-interface SortableRowProps {
-  property: PropertyWithDetails;
-  children: React.ReactNode;
-}
-
-function SortableRow({ property, children }: SortableRowProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: property.id });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.8 : 1,
-    zIndex: isDragging ? 1000 : 1,
-  };
-
+/** Order cell: pinned listings show their position with up/down; the rest follow upload date. */
+function OrderCell({
+  property,
+  isFirst,
+  isLast,
+  lng,
+  busy,
+  run,
+}: {
+  property: PropertyWithDetails
+  isFirst: boolean
+  isLast: boolean
+  lng: string
+  busy: boolean
+  run: (fn: () => Promise<{ success: boolean; message: string }>) => void
+}) {
+  const t = (ar: string, en: string) => (lng === "ar" ? ar : en)
+  const rank = (property as any).pin_rank as number | null
+  if (rank == null) {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <span className="text-xs text-muted-foreground">{t("بالتاريخ", "By date")}</span>
+        <Button variant="outline" size="sm" className="h-7 px-2 gap-1" disabled={busy} onClick={() => run(() => setListingPinned(property.id, true))}>
+          <Pin className="w-3 h-3" />
+          {t("تثبيت", "Pin")}
+        </Button>
+      </div>
+    )
+  }
   return (
-    <TableRow 
-      ref={setNodeRef} 
-      style={style} 
-      className={isDragging ? "shadow-lg bg-background border-2 border-primary" : ""}
-    >
-      <TableCell className="w-12">
-        <div className="flex items-center gap-2">
-          {/* Order number indicator */}
-          <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-medium">
-            {(property.order_index || 0) + 1}
-          </div>
-          {/* Drag handle */}
-          <div 
-            {...attributes} 
-            {...listeners}
-            className="p-1 cursor-grab active:cursor-grabbing hover:bg-muted rounded"
-          >
-            <GripVertical className="w-4 h-4 text-muted-foreground" />
-          </div>
-        </div>
-      </TableCell>
-      {children}
-    </TableRow>
-  );
+    <div className="flex items-center gap-1">
+      <span className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">{rank}</span>
+      <div className="flex flex-col">
+        <Button variant="ghost" size="icon" className="h-5 w-6" disabled={busy || isFirst} aria-label={t("لأعلى", "Move up")} onClick={() => run(() => moveListingPin(property.id, "up"))}>
+          <ArrowUp className="w-3 h-3" />
+        </Button>
+        <Button variant="ghost" size="icon" className="h-5 w-6" disabled={busy || isLast} aria-label={t("لأسفل", "Move down")} onClick={() => run(() => moveListingPin(property.id, "down"))}>
+          <ArrowDown className="w-3 h-3" />
+        </Button>
+      </div>
+      <Button variant="ghost" size="icon" className="h-7 w-7" disabled={busy} aria-label={t("إلغاء التثبيت", "Unpin")} title={t("إلغاء التثبيت", "Unpin")} onClick={() => run(() => setListingPinned(property.id, false))}>
+        <PinOff className="w-3 h-3" />
+      </Button>
+    </div>
+  )
 }
 
 interface PropertiesTableProps {
@@ -76,76 +80,49 @@ interface PropertiesTableProps {
 }
 
 export function PropertiesTable({ properties: initialProperties = [], lng, dict, searchParams }: PropertiesTableProps) {
-  const [properties, setProperties] = useState<PropertyWithDetails[]>(initialProperties.sort((a, b) => (a.order_index || 0) - (b.order_index || 0)));
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [properties, setProperties] = useState<PropertyWithDetails[]>(initialProperties);
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
+  const t = (ar: string, en: string) => (lng === "ar" ? ar : en);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
+  useEffect(() => {
+    setProperties(initialProperties);
+  }, [initialProperties]);
 
-  const handleDragStart = (event: any) => {
-    setActiveId(event.active.id);
-  };
+  const pinned = properties.filter((p) => (p as any).pin_rank != null);
 
-  const handleDragEnd = async (event: any) => {
-    const { active, over } = event;
-    setActiveId(null);
-
-    if (active.id !== over?.id && properties) {
-      setProperties((items) => {
-        const oldIndex = items.findIndex((item) => item.id === active.id);
-        const newIndex = items.findIndex((item) => item.id === over.id);
-        const newOrder = arrayMove(items, oldIndex, newIndex);
-
-        // Update order_index for all affected properties
-        const updatedProperties = newOrder.map((prop, index) => ({
-          ...prop,
-          order_index: index, // Assign new order_index starting from 0
-        }));
-
-        // Use startTransition to avoid the setState during render error
-        startTransition(() => {
-          updatePropertyOrder(updatedProperties.map(p => ({ id: p.id, order_index: p.order_index })))
-            .then(res => {
-              if (res.success) {
-                toast.success(res.message);
-              } else {
-                toast.error(res.message);
-                // Revert the optimistic update on error
-                setProperties(initialProperties.sort((a, b) => (a.order_index || 0) - (b.order_index || 0)));
-              }
-            })
-            .catch(err => {
-              console.error("Failed to update property order:", err);
-              toast.error("Failed to update property order.");
-              // Revert the optimistic update on error
-              setProperties(initialProperties.sort((a, b) => (a.order_index || 0) - (b.order_index || 0)));
-            });
-        });
-
-        return updatedProperties;
-      });
-    }
+  const run = (fn: () => Promise<{ success: boolean; message: string }>) => {
+    startTransition(async () => {
+      const res = await fn();
+      if (!res.success) toast.error(res.message);
+      router.refresh();
+    });
   };
 
   return (
     <Card>
       <CardContent className="p-0">
-        <div className="overflow-x-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b px-4 py-3 text-sm">
+          <p className="text-muted-foreground">
+            {t(
+              "الترتيب على الموقع: العقارات المثبّتة أولاً بالترتيب اللي تختاره، وبعدها الباقي حسب تاريخ الرفع (الأحدث الأول).",
+              "Site order: pinned listings first in the order you set, then the rest by upload date (newest first).",
+            )}
+          </p>
+          {pinned.length > 0 && (
+            <Button variant="outline" size="sm" className="gap-1 shrink-0" disabled={isPending} onClick={() => run(() => clearListingPins())}>
+              <RotateCcw className="w-3 h-3" />
+              {t("رجّع الكل للترتيب بالتاريخ", "Reset all to date order")}
+            </Button>
+          )}
+        </div>
+        <div className="overflow-x-auto relative">
           {isPending && (
             <div className="absolute top-4 right-4 z-50">
               <div className="bg-background border rounded-lg px-3 py-2 shadow-lg">
                 <div className="flex items-center gap-2 text-sm">
                   <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
-                  {dict.admin.properties.table?.updatingOrder || "Updating order..."}
+                  {t("جاري تحديث الترتيب...", "Updating order...")}
                 </div>
               </div>
             </div>
@@ -153,7 +130,7 @@ export function PropertiesTable({ properties: initialProperties = [], lng, dict,
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-24">{dict.admin.properties.table.order || "Order"}</TableHead>
+                <TableHead className="w-32">{t("الترتيب", "Order")}</TableHead>
                 <TableHead>{dict.admin.properties.table.property}</TableHead>
                 <TableHead>{dict.admin.properties.table.category}</TableHead>
                 <TableHead>{dict.admin.properties.table.price}</TableHead>
@@ -161,38 +138,46 @@ export function PropertiesTable({ properties: initialProperties = [], lng, dict,
                 <TableHead>{dict.admin.properties.table.actions}</TableHead>
               </TableRow>
             </TableHeader>
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragStart={handleDragStart}
-              onDragEnd={handleDragEnd}
-            >
-              <SortableContext items={(properties || []).map(p => p.id)} strategy={verticalListSortingStrategy}>
                 <TableBody>
                   {properties && properties.length > 0 ? (
                     (properties || []).map((property) => {
                       const mainImage = property.property_images?.find((img: any) => img.is_main) || property.property_images?.[0]
 
                       return (
-                        <SortableRow key={property.id} property={property}>
+                        <TableRow key={property.id}>
+                          <TableCell>
+                            <OrderCell
+                              property={property}
+                              isFirst={(property as any).pin_rank === 1}
+                              isLast={(property as any).pin_rank === pinned.length}
+                              lng={lng}
+                              busy={isPending}
+                              run={run}
+                            />
+                          </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-3">
                               <div className="relative w-12 h-12 rounded-md overflow-hidden">
                                 <Image
                                   src={assetUrl(property.thumbnail_url || mainImage?.url || "/placeholder.svg?height=48&width=48")}
-                                  alt={(property as any).title_en || (property as any).title_ar || "Property"}
+                                  alt={(lng === "ar" ? (property as any).title_ar || (property as any).title_en : (property as any).title_en || (property as any).title_ar) || property.title}
                                   fill
                                   className="object-cover"
                                 />
                               </div>
                               <div>
-                                <p className="font-medium">{(property as any).title_en || (property as any).title_ar}</p>
-                                <p className="text-sm text-muted-foreground">{(property as any).location_en || (property as any).location_ar || property.location}</p>
+                                <p className="font-medium">{(lng === "ar" ? (property as any).title_ar || (property as any).title_en : (property as any).title_en || (property as any).title_ar) || property.title}</p>
+                                <p className="text-sm text-muted-foreground">{(lng === "ar" ? (property as any).location_ar || (property as any).location_en : (property as any).location_en || (property as any).location_ar) || property.location}</p>
+                                {property.created_at && (
+                                  <p className="text-xs text-muted-foreground">
+                                    {t("اترفع", "Uploaded")} {new Date(property.created_at).toLocaleDateString(lng === "ar" ? "ar-EG" : "en-GB")}
+                                  </p>
+                                )}
                               </div>
                             </div>
                           </TableCell>
                           <TableCell>
-                            <Badge variant="secondary">{property.categories?.name || dict.admin.featured.noCategory}</Badge>
+                            <Badge variant="secondary">{property.categories ? categoryLabel(property.categories as any, lng) : dict.admin.featured.noCategory}</Badge>
                           </TableCell>
                           <TableCell className="font-medium">{formatPrice(property.price)}</TableCell>
                           <TableCell>
@@ -209,7 +194,7 @@ export function PropertiesTable({ properties: initialProperties = [], lng, dict,
                                     : "text-gray-600 border-gray-600"
                                 }
                               >
-                                {property.status?.charAt(0).toUpperCase() + (property.status?.slice(1) || "")}
+                                {(property.status && (dict.admin.properties.search as any)?.[property.status]) || property.status}
                               </Badge>
                               {property.is_featured && (
                                 <Badge className="bg-primary text-primary-foreground">
@@ -261,7 +246,7 @@ export function PropertiesTable({ properties: initialProperties = [], lng, dict,
                               <DeletePropertyButton propertyId={property.id} dict={dict} />
                             </div>
                           </TableCell>
-                        </SortableRow>
+                        </TableRow>
                       );
                     })
                   ) : (
@@ -284,8 +269,6 @@ export function PropertiesTable({ properties: initialProperties = [], lng, dict,
                     </TableRow>
                   )}
                 </TableBody>
-              </SortableContext>
-            </DndContext>
           </Table>
         </div>
       </CardContent>
