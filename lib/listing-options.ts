@@ -148,9 +148,30 @@ export const AMENITIES = [
 
 /** Label of a feature/amenity key in the page language; free text typed by a user is shown as written. */
 export function featureLabel(value: string, lng: string) {
-  const item = [...FEATURES, ...AMENITIES].find((i) => i.value === value)
+  const item = [...FEATURES, ...AMENITIES, ...LEGACY_FEATURE_LABELS].find((i) => i.value === value)
   return item ? (lng === "ar" ? item.ar : item.en) : value
 }
+
+/**
+ * Names stored by listings added before the shared lists above existed. Display only:
+ * they are not offered as choices in the forms.
+ */
+const LEGACY_FEATURE_LABELS = [
+  { value: "Garage", ar: "جراج", en: "Garage" },
+  { value: "Roof Terrace", ar: "تراس على السطح", en: "Roof terrace" },
+  { value: "Private Terrace", ar: "تراس خاص", en: "Private terrace" },
+  { value: "Central AC", ar: "تكييف مركزي", en: "Central AC" },
+  { value: "Wifi", ar: "واي فاي", en: "Wi-Fi" },
+  { value: "High-Speed Internet", ar: "إنترنت فائق السرعة", en: "High-speed internet" },
+  { value: "Furnished", ar: "مفروش", en: "Furnished" },
+  { value: "Community Pool", ar: "حمام سباحة مشترك", en: "Community pool" },
+  { value: "Concierge Service", ar: "خدمة استقبال", en: "Concierge service" },
+  { value: "Conference Rooms", ar: "قاعات اجتماعات", en: "Conference rooms" },
+  { value: "Reception Area", ar: "منطقة استقبال", en: "Reception area" },
+  { value: "Luxury Finishes", ar: "تشطيبات فاخرة", en: "Luxury finishes" },
+  { value: "Near Metro", ar: "قريب من المترو", en: "Near metro" },
+  { value: "Nile View", ar: "إطلالة على النيل", en: "Nile view" },
+] as const
 
 export const MAX_LISTING_VIDEOS = 3
 
