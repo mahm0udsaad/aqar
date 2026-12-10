@@ -13,6 +13,17 @@ export const FINISHING = [
 ] as const
 export type Finishing = (typeof FINISHING)[number]["value"]
 
+/** How a piece of land is registered (Egypt). */
+export const LAND_REGISTRATION = [
+  { value: "registered", ar: "مسجلة (شهر عقاري)", en: "Registered (real estate registry)" },
+  { value: "preliminary_contract", ar: "عقد ابتدائي", en: "Preliminary contract" },
+  { value: "signature_validity", ar: "صحة توقيع", en: "Signature validity ruling" },
+  { value: "validity_enforcement", ar: "صحة ونفاذ", en: "Validity and enforcement ruling" },
+  { value: "power_of_attorney", ar: "توكيل رسمي", en: "Power of attorney" },
+  { value: "allocation", ar: "تخصيص", en: "Allocation" },
+] as const
+export type LandRegistration = (typeof LAND_REGISTRATION)[number]["value"]
+
 export const PAYMENT_TYPES = [
   { value: "cash", ar: "كاش", en: "Cash" },
   { value: "installments", ar: "تقسيط", en: "Installments" },

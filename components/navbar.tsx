@@ -159,7 +159,17 @@ export function Navbar({ lng, dict }: NavbarProps) {
           </div>
 
           {/* Mobile Menu */}
-          <div className="md:hidden">
+          <div className="md:hidden flex items-center gap-1">
+            <Link href={`/${lng}/account/favorites`} aria-label={lng === "ar" ? "العقارات المفضلة" : "Favorite properties"}>
+              <Button variant="ghost" size="sm" className="relative">
+                <Heart className={`h-5 w-5 ${favoritesCount > 0 ? "fill-red-500 text-red-500" : ""}`} />
+                {favoritesCount > 0 && (
+                  <Badge className="absolute -top-1 -end-1 h-4 min-w-4 px-1 flex items-center justify-center text-[10px] bg-red-500 hover:bg-red-500">
+                    {favoritesCount}
+                  </Badge>
+                )}
+              </Button>
+            </Link>
             <Sheet>
               <SheetTrigger asChild>
                 <Button variant="ghost" size="sm">

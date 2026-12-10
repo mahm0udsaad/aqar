@@ -102,6 +102,10 @@ const ListingSchema = z
     bedrooms: z.coerce.number().int().min(0).max(50),
     bathrooms: z.coerce.number().int().min(0).max(50),
     finishing: z.enum(["none", "semi", "full", "super_lux", "ultra_lux", "furnished"]).optional().nullable(),
+    landRegistration: z
+      .enum(["registered", "preliminary_contract", "signature_validity", "validity_enforcement", "power_of_attorney", "allocation"])
+      .optional()
+      .nullable(),
     paymentType: z.enum(["cash", "installments", "both"]).optional().nullable(),
     downPayment: num(0, 10_000_000_000).optional().nullable(),
     installmentYears: z.coerce.number().int().min(1).max(30).optional().nullable(),
@@ -208,6 +212,7 @@ export async function submitListing(input: ListingInput): Promise<Result<{ id: s
     property_type: v.propertyType,
     owner_type: who.account_type,
     finishing: isLand ? null : v.finishing,
+    land_registration: isLand ? v.landRegistration ?? null : null,
     payment_type: isSale ? v.paymentType : null,
     down_payment: isSale && v.paymentType !== "cash" ? v.downPayment ?? null : null,
     installment_years: isSale && v.paymentType !== "cash" ? v.installmentYears ?? null : null,

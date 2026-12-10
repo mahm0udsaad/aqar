@@ -33,7 +33,7 @@ import type { Locale } from "@/lib/i18n/config"
 import { PropertyImage } from "@/lib/types"
 import { AreaRatingsDisplay } from "@/components/area-ratings-display"
 import { ContactCard } from "@/components/listing/contact-card"
-import { FINISHING, PAYMENT_TYPES, categoryLabel, featureLabel, labelOf, tr } from "@/lib/listing-options"
+import { FINISHING, LAND_REGISTRATION, PAYMENT_TYPES, categoryLabel, featureLabel, labelOf, tr } from "@/lib/listing-options"
 
 interface PropertyDetailsProps {
   property: PropertyWithDetails
@@ -339,6 +339,12 @@ export function PropertyDetails({ property, lng, isPublic = true, similar = [] }
                     <div className="flex justify-between py-2 border-b">
                       <span className="text-muted-foreground">{tr(lng, "التشطيب", "Finishing")}</span>
                       <span className="font-medium">{labelOf(FINISHING, (property as any).finishing, lng)}</span>
+                    </div>
+                  )}
+                  {(property as any).land_registration && (
+                    <div className="flex justify-between py-2 border-b">
+                      <span className="text-muted-foreground">{tr(lng, "نوع التسجيل", "Registration")}</span>
+                      <span className="font-medium">{labelOf(LAND_REGISTRATION, (property as any).land_registration, lng)}</span>
                     </div>
                   )}
                   {(property as any).payment_type && (

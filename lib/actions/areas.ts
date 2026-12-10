@@ -10,7 +10,12 @@ import type { Database } from "@/lib/supabase/types"
 // Area form validation schema
 const AreaFormSchema = z.object({
   nameAr: z.string().trim().min(1, "الاسم بالعربي مطلوب / Arabic name is required").max(255, "Name is too long"),
-  nameEn: z.string().trim().min(1, "الاسم بالإنجليزي مطلوب / English name is required").max(255, "Name is too long"),
+  nameEn: z
+    .string()
+    .trim()
+    .min(1, "الاسم بالإنجليزي مطلوب / English name is required")
+    .max(255, "Name is too long")
+    .refine((v) => !/[\u0600-\u06FF]/.test(v), "اكتب الاسم بحروف إنجليزية / Use English letters"),
   description: z.string().optional(),
   orderIndex: z.coerce.number().min(0, "Order must be 0 or greater").default(0),
   isActive: z.boolean().default(true),

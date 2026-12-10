@@ -123,6 +123,10 @@ const PropertyFormSchema = z.object({
   isNew: z.boolean().default(false),
   isFeatured: z.boolean().default(false),
   isVerified: z.boolean().default(false),
+  landRegistration: z
+    .enum(["registered", "preliminary_contract", "signature_validity", "validity_enforcement", "power_of_attorney", "allocation"])
+    .optional()
+    .or(z.literal("")),
   contactName: z.string().min(1, "Contact name is required"),
   contactPhone: z.string().min(1, "Contact phone is required"),
   contactWhatsapp: z.string().optional(),
@@ -181,6 +185,7 @@ export async function createProperty(
       isNew: formData.get("isNew") === "true",
       isFeatured: formData.get("isFeatured") === "true",
       isVerified: formData.get("isVerified") === "true",
+      landRegistration: (formData.get("landRegistration") as string) || "",
       contactName: formData.get("contactName") as string,
       contactPhone: formData.get("contactPhone") as string,
       contactWhatsapp: formData.get("contactWhatsapp") as string,
@@ -275,6 +280,7 @@ export async function createProperty(
         is_new: data.isNew,
         is_featured: data.isFeatured,
         is_verified: data.isVerified,
+        land_registration: data.landRegistration || null,
         contact_name: data.contactName,
         contact_phone: data.contactPhone,
         contact_whatsapp: data.contactWhatsapp,
@@ -519,6 +525,7 @@ export async function updateProperty(
       isNew: formData.get("isNew") === "true",
       isFeatured: formData.get("isFeatured") === "true",
       isVerified: formData.get("isVerified") === "true",
+      landRegistration: (formData.get("landRegistration") as string) || "",
       contactName: formData.get("contactName") as string,
       contactPhone: formData.get("contactPhone") as string,
       contactWhatsapp: formData.get("contactWhatsapp") as string,
@@ -579,6 +586,7 @@ export async function updateProperty(
       is_new: data.isNew,
       is_featured: data.isFeatured,
       is_verified: data.isVerified,
+      land_registration: data.landRegistration || null,
       contact_name: data.contactName,
       contact_phone: data.contactPhone,
       contact_whatsapp: data.contactWhatsapp,

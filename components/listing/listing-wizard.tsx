@@ -40,6 +40,7 @@ import {
   CATEGORY_SINGULAR,
   FEATURES,
   FINISHING,
+  LAND_REGISTRATION,
   MAX_LISTING_VIDEOS,
   MAX_PHOTOS,
   MIN_PHOTOS,
@@ -78,6 +79,7 @@ export interface WizardInitial {
   bedrooms: string
   bathrooms: string
   finishing: string
+  landRegistration: string
   paymentType: string
   downPayment: string
   installmentYears: string
@@ -111,6 +113,7 @@ const EMPTY: Omit<WizardInitial, "id"> = {
   bedrooms: "",
   bathrooms: "",
   finishing: "",
+  landRegistration: "",
   paymentType: "",
   downPayment: "",
   installmentYears: "",
@@ -475,6 +478,7 @@ export function ListingWizard({
         bedrooms: isLand ? 0 : Number(form.bedrooms || 0),
         bathrooms: isLand ? 0 : Number(form.bathrooms || 0),
         finishing: isLand ? null : (form.finishing as any),
+        landRegistration: isLand && form.landRegistration ? (form.landRegistration as any) : null,
         paymentType: isSale ? (form.paymentType as any) : null,
         downPayment: isSale && form.paymentType !== "cash" && form.downPayment !== "" ? Number(form.downPayment) : null,
         installmentYears: isSale && form.paymentType !== "cash" && form.installmentYears ? Number(form.installmentYears) : null,
@@ -789,6 +793,17 @@ export function ListingWizard({
                     {FINISHING.map((f) => chip(form.finishing === f.value, () => set("finishing", f.value), lng === "ar" ? f.ar : f.en, f.value))}
                   </div>
                   {fieldError("finishing")}
+                </div>
+              )}
+
+              {isLand && (
+                <div>
+                  <Label className="mb-2 block">{t("نوع تسجيل الأرض", "Land registration")}</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {LAND_REGISTRATION.map((r) =>
+                      chip(form.landRegistration === r.value, () => set("landRegistration", form.landRegistration === r.value ? "" : r.value), lng === "ar" ? r.ar : r.en, r.value),
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1117,7 +1132,7 @@ export function ListingWizard({
                         [t("الحمامات", "Bathrooms"), form.bathrooms || "0"],
                         [t("التشطيب", "Finishing"), FINISHING.find((f) => f.value === form.finishing)?.[lng === "ar" ? "ar" : "en"] || ""],
                       ]
-                    : []),
+                    : [[t("نوع التسجيل", "Registration"), LAND_REGISTRATION.find((r) => r.value === form.landRegistration)?.[lng === "ar" ? "ar" : "en"] || t("غير محدد", "Not set")]]),
                   ...(isSale ? [[t("الدفع", "Payment"), PAYMENT_TYPES.find((p) => p.value === form.paymentType)?.[lng === "ar" ? "ar" : "en"] || ""]] : []),
                   [t("الصور", "Photos"), String(form.images.length)],
                   [t("الفيديو", "Videos"), String(form.videos.length)],

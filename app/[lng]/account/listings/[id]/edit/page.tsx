@@ -40,6 +40,7 @@ export default async function EditListingPage({ params }: { params: Promise<{ ln
     bedrooms: str(p.bedrooms),
     bathrooms: str(p.bathrooms),
     finishing: str(p.finishing),
+    landRegistration: str(p.land_registration),
     paymentType: str(p.payment_type),
     downPayment: str(p.down_payment),
     installmentYears: str(p.installment_years),

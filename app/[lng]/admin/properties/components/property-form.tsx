@@ -18,7 +18,7 @@ import Link from "next/link"
 import { createProperty, updateProperty } from "@/lib/actions/properties"
 import { createArea, getAreas } from "@/lib/actions/areas"
 import { toast } from "sonner"
-import { AMENITIES, FEATURES, categoryLabel, featureLabel, tr } from "@/lib/listing-options"
+import { AMENITIES, FEATURES, LAND_REGISTRATION, categoryLabel, featureLabel, isLandCategory, tr } from "@/lib/listing-options"
 import type { Database } from "@/lib/supabase/types"
 import { ImageUploadCrop, PropertyImage } from "@/components/admin/image-upload-crop"
 import { VideoUploader, VideoFile } from "@/components/admin/video-uploader"
@@ -43,6 +43,7 @@ type PropertyVideoDB = Database["public"]["Tables"]["property_videos"]["Row"]
 interface Category {
   id: string
   name: string
+  slug?: string | null
   name_ar?: string | null
   name_en?: string | null
 }
@@ -124,6 +125,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
     totalFloors: property?.total_floors?.toString() || "",
     yearBuilt: property?.year_built?.toString() || "",
     categoryId: property?.category_id || "",
+    landRegistration: (property as any)?.land_registration || "",
     propertyType: property?.property_type || "sale",
     ownerType: property?.owner_type || "owner",
     status: property?.status || "active",
@@ -360,6 +362,8 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
     }
   }
 
+  const isLand = isLandCategory(categories.find((c) => c.id === formData.categoryId))
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     
@@ -376,6 +380,7 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
         title: normalizedTitle,
         description: normalizedDescription,
         location: normalizedLocation,
+        landRegistration: isLand ? formData.landRegistration : "",
       }
       
       // Add all form fields except special-cased ones
@@ -610,6 +615,28 @@ export function PropertyForm({ categories, areas, lng, mode, property, dict, dic
                   </Select>
                   {errors.categoryId && <p className="text-sm text-red-500 mt-1">{errors.categoryId[0]}</p>}
                 </div>
+
+                {isLand && (
+                  <div>
+                    <Label htmlFor="landRegistration-select">{tr(lng, "نوع تسجيل الأرض", "Land registration")}</Label>
+                    <Select
+                      value={formData.landRegistration || "none"}
+                      onValueChange={(value) => handleInputChange("landRegistration", value === "none" ? "" : value)}
+                    >
+                      <SelectTrigger id="landRegistration-select">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{tr(lng, "غير محدد", "Not set")}</SelectItem>
+                        {LAND_REGISTRATION.map((r) => (
+                          <SelectItem key={r.value} value={r.value}>
+                            {lng === "ar" ? r.ar : r.en}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 <div>
                   <Label htmlFor="propertyType">{activeDict.admin.properties.form.typeLabel} *</Label>

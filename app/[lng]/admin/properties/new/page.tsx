@@ -21,7 +21,7 @@ export default async function NewPropertyPage({ params }: PageProps) {
   // Fetch categories and areas for the form
   const { data: categories } = await supabase
     .from("categories")
-    .select("id, name, name_ar, name_en")
+    .select("id, name, name_ar, name_en, slug")
     .order("order_index", { ascending: true })
 
   const areas = await getAreas()

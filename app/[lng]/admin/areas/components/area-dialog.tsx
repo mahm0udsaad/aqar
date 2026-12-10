@@ -15,6 +15,9 @@ import {
 } from "@/components/ui/dialog"
 import { createArea, updateArea } from "@/lib/actions/areas"
 import { toast } from "sonner"
+
+/** A legacy area whose only name is Arabic starts with an empty English field instead of a copy of the Arabic. */
+const englishOnly = (v?: string | null) => (v && !/[\u0600-\u06FF]/.test(v) ? v : "")
 import { Loader2, Upload, Image as ImageIcon } from "lucide-react"
 import { uploadImages } from "@/lib/actions/uploads"
 import { AreaImageCrop } from "@/components/admin/area-image-crop"
@@ -43,7 +46,7 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
   const [isPending, startTransition] = useTransition()
   const [formData, setFormData] = useState({
     nameAr: area?.name_ar || area?.name || "",
-    nameEn: area?.name_en || area?.name || "",
+    nameEn: englishOnly(area?.name_en || area?.name),
     description: area?.description || "",
     orderIndex: area?.order_index?.toString() || "",
     isActive: area?.is_active ?? true,
@@ -56,7 +59,7 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
   const resetForm = () => {
     setFormData({
       nameAr: area?.name_ar || area?.name || "",
-    nameEn: area?.name_en || area?.name || "",
+    nameEn: englishOnly(area?.name_en || area?.name),
       description: area?.description || "",
       orderIndex: area?.order_index?.toString() || "",
       isActive: area?.is_active ?? true,
@@ -78,7 +81,7 @@ export function AreaDialog({ area, open, onOpenChange, lng, dict }: AreaDialogPr
     if (open) {
       setFormData({
         nameAr: area?.name_ar || area?.name || "",
-    nameEn: area?.name_en || area?.name || "",
+    nameEn: englishOnly(area?.name_en || area?.name),
         description: area?.description || "",
         orderIndex: area?.order_index?.toString() || "",
         isActive: area?.is_active ?? true,
